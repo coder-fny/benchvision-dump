@@ -1,0 +1,21 @@
+benchvision_dump/sync.py
+  s_97659c1f5117ab::t_44214a9831a66c 27,34,44,51,65,86,107,187,244
+benchvision_dump/upload.py
+  s_97659c1f5117ab::t_53d62a33636136 24,36,43,57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d8401952da40e66cb9a9433730af57bce5096f99",
+  "prompts": {},
+  "sessions": {
+    "s_97659c1f5117ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a00-e401-7ca0-92ab-0889f90dd3c7",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "coder-fny <43992549+coder-fny@users.noreply.github.com>"
+    }
+  }
+}
