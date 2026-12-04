@@ -1,0 +1,93 @@
+.gitignore
+  s_97659c1f5117ab::t_8fa4e0bfa86920 1-18
+MANIFEST.in
+  s_97659c1f5117ab::t_1b6f965bcf0241 1-3
+README.md
+  s_97659c1f5117ab::t_a29cf402c7e2e3 1-188
+benchvision_dump/__init__.py
+  s_97659c1f5117ab::t_ab99fba3199f70 1-25
+benchvision_dump/autohook.py
+  s_97659c1f5117ab::t_86481f5a036396 1-411
+benchvision_dump/capture/__init__.py
+  s_97659c1f5117ab::t_76e25bbe34827e 1
+benchvision_dump/capture/autosave.py
+  s_97659c1f5117ab::t_6a08fe13007365 1-89
+benchvision_dump/capture/detector.py
+  s_97659c1f5117ab::t_2ccec7f3325ae9 1-247
+benchvision_dump/capture/envbaseline.py
+  s_97659c1f5117ab::t_d97e89d898f9d8 1-143
+benchvision_dump/capture/envinfo.py
+  s_97659c1f5117ab::t_f6622465ecc8ed 1-367
+benchvision_dump/capture/envpolicy.py
+  s_97659c1f5117ab::t_0edaa0b053ea4d 1-153
+benchvision_dump/capture/modelinfo.py
+  s_97659c1f5117ab::t_bf47c88c377838 1-163
+benchvision_dump/capture/pdinfo.py
+  s_97659c1f5117ab::t_c515fcff0681ea 1-128
+benchvision_dump/capture/recorder.py
+  s_97659c1f5117ab::t_900161dac46e7f 1-257
+benchvision_dump/capture/result_scan.py
+  s_97659c1f5117ab::t_5c1d4ba814d4aa 1-169
+benchvision_dump/capture/runstate.py
+  s_97659c1f5117ab::t_4804187bd4135c 1-236
+benchvision_dump/capture/serverinfo.py
+  s_97659c1f5117ab::t_20d5b1b9ccfeef 1-122
+benchvision_dump/capture/serversession.py
+  s_97659c1f5117ab::t_f245946eda4104 1-165
+benchvision_dump/capture/vcsinfo.py
+  s_97659c1f5117ab::t_48e6f6003108bc 1-140
+benchvision_dump/cli.py
+  s_97659c1f5117ab::t_6241153e612d1a 1-351
+benchvision_dump/config.py
+  s_97659c1f5117ab::t_11ed85c5f6772c 1-246
+benchvision_dump/endpoint_plugin.py
+  s_97659c1f5117ab::t_77d8165c807f9d 1-88
+benchvision_dump/general_plugin.py
+  s_97659c1f5117ab::t_56ae83ee09000b 1-63
+benchvision_dump/perfmeta.py
+  s_97659c1f5117ab::t_b8fcd3c9216b8f 1-537
+benchvision_dump/store_lite.py
+  s_97659c1f5117ab::t_1d6de5ee4de690 1-45
+benchvision_dump/sync.py
+  s_97659c1f5117ab::t_5736e5dce76155 1-247
+benchvision_dump/upload.py
+  s_97659c1f5117ab::t_b8dd70736a7077 1-151
+benchvision_dump_hook.pth
+  s_97659c1f5117ab::t_68ffad0a415b88 1
+pyproject.toml
+  s_97659c1f5117ab::t_4a3ef1239b0a37 1-6
+setup.cfg
+  s_97659c1f5117ab::t_f7d5bd5754fc40 1-34
+setup.py
+  s_97659c1f5117ab::t_cc23bd4e1e621f 1-28
+tests/fixtures/npu_smi_a3_3col.txt
+  s_97659c1f5117ab::t_dc7a37aa7668f8 1-32
+tests/test_baseline.py
+  s_97659c1f5117ab::t_ca67b263e33889 1-79
+tests/test_capture_env.py
+  s_97659c1f5117ab::t_2b07558addf8d4 1-140
+tests/test_perfmeta.py
+  s_97659c1f5117ab::t_eeffa9d041342a 1-622
+tests/test_security.py
+  s_97659c1f5117ab::t_f8d5e351773ee6 1-116
+tests/test_smoke.py
+  s_97659c1f5117ab::t_ddc5e9df58e17b 1-65
+tests/test_sync.py
+  s_97659c1f5117ab::t_8857b24768af6f 1-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d4e6d4abfa5c5f7720e2d8a077f0c62fc079d4dd",
+  "prompts": {},
+  "sessions": {
+    "s_97659c1f5117ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a00-e401-7ca0-92ab-0889f90dd3c7",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "funanyang <fny02324681@antgroup.com>"
+    }
+  }
+}
