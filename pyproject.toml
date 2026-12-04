@@ -1,0 +1,6 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+# 元数据集中在 setup.cfg（兼容旧版 setuptools 直接 setup.py bdist_wheel），
+# 这里只声明构建后端。

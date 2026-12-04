@@ -1,0 +1,18 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+
+# 运行时在包目录生成的配置（site-packages 默认位置），不应入库
+benchvision_dump/settings.json
+.DS_Store
+.env
+.env.*
+*.pem
+*.key
+*.whl
+.benchmark_vision/

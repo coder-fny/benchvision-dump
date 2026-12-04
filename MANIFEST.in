@@ -1,0 +1,3 @@
+include README.md
+include benchvision_dump_hook.pth
+recursive-include tests *.py
