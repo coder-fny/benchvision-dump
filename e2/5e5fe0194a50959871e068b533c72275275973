@@ -1,0 +1,23 @@
+.github/workflows/release.yml
+  s_97659c1f5117ab::t_a6dd8242e1c95f 1-21
+README.md
+  s_97659c1f5117ab::t_45dfceaa13aa04 189-192
+docs/releases/0.6.4.md
+  s_97659c1f5117ab::t_ffb11100818ce1 1-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e25e5fe0194a50959871e068b533c72275275973",
+  "prompts": {},
+  "sessions": {
+    "s_97659c1f5117ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a00-e401-7ca0-92ab-0889f90dd3c7",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "coder-fny <43992549+coder-fny@users.noreply.github.com>"
+    }
+  }
+}
