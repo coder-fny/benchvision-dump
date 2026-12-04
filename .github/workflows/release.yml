@@ -1,0 +1,21 @@
+name: Publish release notes
+on:
+  push:
+    tags: ['v[0-9]*']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish versioned notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(python -c 'import configparser; c=configparser.ConfigParser(); c.read("setup.cfg"); print(c["metadata"]["version"])')
+          test "$TAG" = "v$version"
+          notes="docs/releases/$version.md"
+          test -s "$notes"
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes"

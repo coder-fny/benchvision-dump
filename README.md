@@ -186,3 +186,7 @@ PD 归档的 `environments` 数组按内容去重，数组下标从 0 开始。
 P/D 各自比较服务启动环境与本容器基线。初始化后环境字段为 `env_baseline_id` 和 `env_delta`（added / changed / removed），无基线时保留 env_snapshot。敏感值先脱敏再比较，因此两个不同的已脱敏值无法区分。差量描述环境变化，不能标识修改人。离线交付使用 `bvd export RUN_ID -o run.zip`，其中包含引用的基线；在另一台联网机执行 `bvd import-bundle run.zip`。采集与上传分离。
 
 0.6.3 起，一键安装初始化后，默认白名单以外的自定义变量也参与新增、修改、删除比较。未变化的白名单外变量仅参与服务容器本地比较，不进入接口、运行归档或离线包。BMV_ENV_SKIP 可排除名称或以下划线结尾的前缀。升级自 0.6.2 时请在设置调优变量前执行安装命令；旧版未记录的变量从本次初始化起比较。
+
+## 版本发布说明
+
+从 [0.6.4](docs/releases/0.6.4.md) 起，每个版本在 `docs/releases/<版本号>.md` 记录用户可见的改动和验证方式。维护者将说明与版本号一并提交后，推送对应的 `v<版本号>` 标签，GitHub Actions 会用该说明创建 [GitHub Release](https://github.com/coder-fny/benchvision-dump/releases)。
