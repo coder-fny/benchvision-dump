@@ -2,7 +2,7 @@
 
 轻量级 vLLM benchmark 自动采集插件（`bvd`）。零第三方依赖，装上即生效：
 在客户端（跑 `vllm bench`）与服务端（跑 `vllm serve`）的 Python 进程启动时自动挂载，
-把指标、启动参数、环境与代码版本落盘为 JSON，供 BenchVision 平台可视化。
+把性能指标、启动参数、运行环境与代码版本保存在本地 JSON 中，方便追溯两次压测之间的配置差异。
 
 - Python >= 3.9，纯 Python 包（`py3-none-any`）
 - 当前版本：0.6.4
@@ -36,25 +36,20 @@ vllm bench serve --model ...    # 客户端
 ## 命令行
 
 ```bash
-bvd login                  # 使用 Vibe CLI 登录并绑定本归档目录
-bvd export [run_id ...] -o runs.zip  # 可直接导入网页的离线包
-bvd import-bundle runs.zip # 用当前 Vibe 账号将离线包导入我的运行
-bvd status                 # 采集/上传状态
+bvd export [run_id ...] -o runs.zip  # 导出本地记录和引用的环境基线
+bvd status                 # 查看归档目录和记录状态
 bvd list [-n 30]           # 列出本地运行记录
 bvd note <run_id> <text>   # 给记录加备注
 bvd tag <run_id> <tag...>  # 打标签（-tag 移除）
 bvd import <file.json>...  # 导入历史结果 JSON
 bvd enable | disable       # 启停自动捕获（也可用数据目录下的 disabled 标记文件）
 bvd reconcile              # 回收中断运行留下的 pending 标记
-bvd upload                 # 显式上传登录绑定后产生的待传运行
-bvd upload --url U --token T  # 兼容 HTTP 接口，发送本地未上传的运行及服务会话
 bvd config [key] [value]   # 查看/修改 settings.json
 bvd --version
 ```
 
 ## 配置
 
-本地采集和导出可直接使用。对接自有平台时，设置 `BMV_PLATFORM_API` 为可信的 API 根地址，可选设置 `BMV_PLATFORM_URL` 为网页地址。直接 HTTP 上传使用 `BMV_UPLOAD_URL` 和显式上传凭据。
 
 所有配置项统一放在 `settings.json`（位置：数据目录下；默认 `~/.benchmark_vision/settings.json`，
 可用 `BMV_HOME` 改）。`bvd config` 读写该文件；`BMV_*` 环境变量优先级更高，适合 CI/自动化。
@@ -67,26 +62,11 @@ bvd --version
 | `server_dev_mode` | `BMV_SERVER_DEV_MODE` | `true` | 服务端采集开关 |
 | `stale_hours` | `BMV_STALE_HOURS` | `6.0` | pending 标记超时判定为中断 |
 | `vcs_extra_dirs` | `BMV_VCS_EXTRA_DIRS` | `[]` | 额外采集代码版本的仓库目录（`:` 分隔） |
-| `upload_url` | `BMV_UPLOAD_URL` | 空 | 平台上传地址 |
-| `upload_token` | `BMV_UPLOAD_TOKEN` | 空 | 平台鉴权 token |
-| `upload_headers` | `BMV_UPLOAD_HEADERS` | `{}` | 额外请求头 |
 
 
-## 采集和上传
+## 本地归档
 
-压测机器只需安装插件，采集过程无需平台登录。benchmark 写入
-`$BMV_HOME/runs/`，服务端写入 `$BMV_HOME/servers/`。
-
-- 在同一目录中按需上传：先执行 `bvd login` 绑定账号，之后照常压测。
-  需要归档到平台时运行 `bvd upload`。它处理本次扫描到的待传记录后退出。
-  已配置自定义 HTTP 上传地址或 token 的旧客户端可继续显式执行兼容上传；绑定账号后默认走平台账号队列。
-  上传失败时保留待传状态，再次执行该命令即可重试。首次绑定前的记录默认跳过。
-  `bvd status` 可查看账号、待传数量和上传结果。
-- 在另一台机器上传：采集后执行 `bvd export <run_id> -o run.zip`，
-  复制到已登录 Vibe 的机器，再执行 `bvd import-bundle run.zip`。
-  同一账号按原 run ID 去重。
-- 从旧版升级：先停止该归档目录已运行的旧版 `python -m benchvision_dump.sync`
-  进程，再更新插件。运行中的 vLLM 服务需重启才能加载新版采集钩子。
+压测端将结果写入数据目录的 `runs/<run_id>.json`，服务端将启动会话写入各自数据目录的 `servers/`。使用 `bvd list` 查找运行，再用 `bvd export <run_id> -o run.zip` 打包记录及其引用的环境基线。
 
 ## 安全说明
 
@@ -103,7 +83,7 @@ python3 -m build                    # 推荐（需 pip install build）
 python3 setup.py bdist_wheel
 ```
 
-产物：`dist/benchvision_dump-0.6.1-py3-none-any.whl`。
+产物：`dist/benchvision_dump-0.6.4-py3-none-any.whl`。
 `setup.py` 里的自定义 `build_py` 负责把 `benchvision_dump_hook.pth` 放进 wheel 根目录，
 这是自动挂载生效的前提，不要删除。
 
@@ -117,7 +97,6 @@ benchvision_dump/
   cli.py                      # bvd 命令
   config.py                   # 路径/配置解析（settings.json + BMV_* 环境变量）
   store_lite.py               # 本地 JSON 存储
-  upload.py                   # 平台上传
   capture/                    # 采集实现
     detector.py               # 进程识别
     recorder.py               # bench 结果落盘
@@ -181,11 +160,11 @@ PD 归档的 `environments` 数组按内容去重，数组下标从 0 开始。
 
 ### 0.6.2 服务环境基线
 
-平台「使用文档」提供一键命令，在每个服务容器的 vLLM Python 环境中执行，完成下载、SHA-256 校验、安装和基线初始化。在设置本轮调优变量之前执行，随后启动服务。压测端也需安装相同版本。基线和运行应使用同一 BMV_HOME，普通重装保留当前基线；主动切换基线使用 `bvd env baseline --reset`。旧基线保留供历史记录和导出使用。
+安装插件后，在每个服务容器内执行 `bvd env baseline`，再设置本轮调优变量并启动服务。初始化基线和运行服务时使用同一个 `BMV_HOME`。需要重新建立基线时执行 `bvd env baseline --reset`。旧基线保留供历史记录和导出使用。
 
-P/D 各自比较服务启动环境与本容器基线。初始化后环境字段为 `env_baseline_id` 和 `env_delta`（added / changed / removed），无基线时保留 env_snapshot。敏感值先脱敏再比较，因此两个不同的已脱敏值无法区分。差量描述环境变化，不能标识修改人。离线交付使用 `bvd export RUN_ID -o run.zip`，其中包含引用的基线；在另一台联网机执行 `bvd import-bundle run.zip`。采集与上传分离。
+P/D 各自比较服务启动环境与本容器基线。初始化后环境字段为 `env_baseline_id` 和 `env_delta`（added / changed / removed），无基线时保留 env_snapshot。敏感值先脱敏再比较，因此两个不同的已脱敏值无法区分。差量描述环境变化，不能标识修改人。离线交付使用 `bvd export RUN_ID -o run.zip`，其中包含引用的基线。
 
-0.6.3 起，一键安装初始化后，默认白名单以外的自定义变量也参与新增、修改、删除比较。未变化的白名单外变量仅参与服务容器本地比较，不进入接口、运行归档或离线包。BMV_ENV_SKIP 可排除名称或以下划线结尾的前缀。升级自 0.6.2 时请在设置调优变量前执行安装命令；旧版未记录的变量从本次初始化起比较。
+0.6.3 起，初始化基线后，默认白名单以外的自定义变量也参与新增、修改、删除比较。未变化的白名单外变量仅参与服务容器本地比较，不进入接口、运行归档或离线包。BMV_ENV_SKIP 可排除名称或以下划线结尾的前缀。升级自 0.6.2 时请在设置调优变量前重新初始化基线；旧版未记录的变量从本次初始化起比较。
 
 ## 版本发布说明
 

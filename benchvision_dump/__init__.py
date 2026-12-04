@@ -1,4 +1,4 @@
-"""benchmark-vision: lightweight vLLM benchmark auto-capture & tuning-path visualization.
+"""Independent vLLM benchmark capture and local JSON archiving.
 
 Keep this module import-cost free: the auto-hook imports it in every Python
 interpreter (via ``benchvision_dump_hook.pth``), so this file must stay
