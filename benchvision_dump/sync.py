@@ -24,14 +24,14 @@ DB = "platform-sync.sqlite3"
 
 def request(method, path, body=None):
     if not API:
-        raise ValueError("请先设置 BMV_PLATFORM_API 为可信的平台 API 根地址")
+        raise ValueError("请先设置 BMV_PLATFORM_API 为可信的 API 根地址")
     args = ["vibe", "openapi", "request", "--method", method, "--url", API + path]
     if body is not None:
         args.extend(["--body", json.dumps(body, separators=(",", ":"), ensure_ascii=False)])
     # Only interactive login may prompt for credentials.
     proc = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=90)
     if proc.returncode:
-        raise RuntimeError(f"Vibe 请求失败（退出码 {proc.returncode}），请检查网络及 vibe login status")
+        raise RuntimeError(f"请求失败（退出码 {proc.returncode}），请检查网络及 vibe login status")
     try:
         envelope = json.loads(proc.stdout[proc.stdout.index("{"):])
         if not envelope.get("success"):
@@ -41,14 +41,14 @@ def request(method, path, body=None):
         if not isinstance(result, dict) or result.get("error"):
             raise ValueError()
     except (ValueError, KeyError, TypeError):
-        raise RuntimeError("平台未确认请求，请检查网络、账号或应用权限") from None
+        raise RuntimeError("接收端未确认请求，请检查网络、账号或应用权限") from None
     return result
 
 
 def identity():
     user = request("GET", "/me").get("user") or {}
     if not user.get("id"):
-        raise RuntimeError("需要登录 Vibe")
+        raise RuntimeError("请先执行 vibe login")
     return str(user["id"])
 
 
@@ -62,7 +62,7 @@ def connect():
 
 def login(args):
     if not shutil.which("vibe"):
-        raise RuntimeError("请先安装 Vibe CLI，然后运行 bvd login")
+        raise RuntimeError("请先安装 vibe 命令行工具，然后运行 bvd login")
     try:
         account = identity()
     except RuntimeError:
@@ -83,7 +83,7 @@ def login(args):
             db.executemany("INSERT INTO runs(id,state) VALUES (?, 'history')",
                            ((p.stem,) for p in config.runs_dir().glob("*.json")))
             db.execute("INSERT INTO profile VALUES (?, ?)", (account, int(time.time())))
-    print(f"已绑定平台账号 {account}，运行 bvd upload 可上传新记录。")
+    print(f"已绑定账号 {account}，运行 bvd upload 可上传新记录。")
     return 0
 
 
@@ -104,7 +104,7 @@ def send_baselines(record, read, sent):
         env = envbaseline.validate(ref, read(ref))
         reply = request("POST", "/environment-baselines", {"id":ref, "env":env})
         if reply.get("id") != ref:
-            raise RuntimeError("平台未确认环境基线；保留记录待重试")
+            raise RuntimeError("接收端未确认环境基线；保留记录待重试")
         sent.add(ref)
 
 
@@ -184,7 +184,7 @@ def status():
         discover(db)
         account = db.execute("SELECT account FROM profile").fetchone()[0]
         counts = dict(db.execute("SELECT state,count(*) FROM runs GROUP BY state"))
-        print(f"  平台 {APP}  我的运行 / {account}")
+        print(f"  已绑定账号 {account}")
         print(f"  待传 {counts.get('pending', 0)}，已确认 {counts.get('sent', 0)}，历史跳过 {counts.get('history', 0)}")
         failed = db.execute("SELECT id,error FROM runs WHERE state='pending' AND error IS NOT NULL ORDER BY rowid DESC LIMIT 1").fetchone()
         if failed:
@@ -241,7 +241,7 @@ def import_bundle(args):
             send_baselines(record, read_base, sent_baselines)
             receipt = request("POST", "/upload", {"runs": [record]})
             if not confirmed(receipt):
-                raise RuntimeError(f"平台未确认原 run ID：{rid}")
+                raise RuntimeError(f"接收端未确认原 run ID：{rid}")
             print(f"{account}  {rid}  新增 {receipt.get('accepted', 0)}  "
                   f"重复 {receipt.get('duplicates', 0)}  恢复 {receipt.get('restored', 0)}")
     return 0

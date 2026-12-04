@@ -21,7 +21,7 @@ _TIMEOUT = 10
 def _endpoint(url: str) -> str:
     """Resolve the upload endpoint from a base URL.
 
-    - Vibe OpenAPI gateway base (contains '/faas/'): append '/upload'
+    - API gateway base (contains '/faas/'): append '/upload'
     - standalone benchvision-web base: append '/api/upload' (legacy protocol)
     """
     url = (url or "").rstrip("/")
@@ -33,14 +33,14 @@ def _endpoint(url: str) -> str:
 
 
 def _unwrap(data) -> dict:
-    """Unwrap the Vibe OpenAPI gateway envelope {success, data:{result:"<json>"}}.
+    """Unwrap the API gateway envelope {success, data:{result:"<json>"}}.
 
     Raises on gateway-level failures; passes through any other shape as-is.
     """
     if (isinstance(data, dict) and "success" in data
             and isinstance(data.get("data"), dict) and "result" in data["data"]):
         if not data.get("success"):
-            raise RuntimeError(f"平台网关返回失败: {data.get('message') or data}")
+            raise RuntimeError(f"网关返回失败: {data.get('message') or data}")
         raw = data["data"]["result"]
         try:
             return json.loads(raw) if isinstance(raw, str) else raw
@@ -54,7 +54,7 @@ def upload_batch(url: str, token: str, runs: list, sessions: list,
     """POST a batch of records; returns the platform response dict.
 
     extra_headers: optional dict of additional HTTP headers, e.g. the
-    ``x-auth-token`` header for the Vibe OpenAPI gateway or ACE auth
+    ``x-auth-token`` header for the API gateway or ACE auth
     cookies for platforms behind corporate SSO (BMV_UPLOAD_HEADERS env,
     JSON format: '{"x-auth-token": "...", "Cookie": "..."}').
     """
