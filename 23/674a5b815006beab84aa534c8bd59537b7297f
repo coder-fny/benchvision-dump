@@ -1,0 +1,25 @@
+README.md
+  s_97659c1f5117ab::t_3eec5cd8da1de9 5,39-40,67,69,86,163,165,167
+benchvision_dump/__init__.py
+  s_97659c1f5117ab::t_d78c158e23528c 1
+benchvision_dump/cli.py
+  s_97659c1f5117ab::t_1f32705132f93e 274,276,281,285-286
+setup.cfg
+  s_97659c1f5117ab::t_2f90c773bfa504 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "23674a5b815006beab84aa534c8bd59537b7297f",
+  "prompts": {},
+  "sessions": {
+    "s_97659c1f5117ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a00-e401-7ca0-92ab-0889f90dd3c7",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "coder-fny <43992549+coder-fny@users.noreply.github.com>"
+    }
+  }
+}
