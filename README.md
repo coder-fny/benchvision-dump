@@ -8,6 +8,10 @@
 - 当前版本：0.6.4
 - 数据目录：默认 `~/.benchmark_vision`（`runs/`、`servers/`、`pending/`）
 
+## 可选的离线 HTML 报告
+
+设置 `BMV_OBSERVER_CONFIG` 后，BVD 在 `vllm bench serve` 启动时调用 Observer 0.3.5，退出时将本轮静态配置、动态曲线和压测结果合并到一个本地 HTML。默认关闭。详见 [安装、配置和验证](OBSERVER.md)。
+
 ## 工作原理
 
 wheel 根部带一个 `benchvision_dump_hook.pth`（内容 `import benchvision_dump.autohook;`），

@@ -1,0 +1,17 @@
+{
+  "output_dir": "./benchmark-output",
+  "capture": {
+    "scenario_kind": "real_pd",
+    "interval_ms": 1000,
+    "timeout_ms": 1000,
+    "duration_ms": 7200000,
+    "requirements": {"identity":{"required":true}},
+    "targets": [
+      {"target_id":"P0","role":"P","instance_id":"P0","engine_ids":["0"],"url":"http://127.0.0.1:8000/metrics",
+       "identity_command":["python3","observer-assets/scripts/capture-kit/capture/capture_identity.py","--container","prefill"]},
+      {"target_id":"D0","role":"D","instance_id":"D0","engine_ids":["0"],"url":"http://127.0.0.1:8001/metrics",
+       "identity_command":["python3","observer-assets/scripts/capture-kit/capture/capture_identity.py","--container","decode"]}
+    ]
+  },
+  "report":{"title":"BenchVision · vLLM 推理压测报告"}
+}
