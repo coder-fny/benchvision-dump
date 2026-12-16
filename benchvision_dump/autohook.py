@@ -266,13 +266,19 @@ def _should_archive(record: dict, perf_meta) -> bool:
     return "completed" not in metrics or metrics["completed"] > 0
 
 
-def _on_bench_exit(kind: str, injected, t0: float) -> None:
+def _on_bench_exit(kind: str, injected, t0: float, observer=None) -> None:
+    if observer and observer.pid != os.getpid():
+        return
     try:
         from benchvision_dump.capture import detector, envinfo, recorder, result_scan, runstate, serverinfo
 
         runstate.record_exit_status()
         target = detector.bench_target(sys.argv)
-        path, obj, rkind = result_scan.find_result(t0, target)
+        if observer:
+            observer.stop()
+            path, obj, rkind = observer.result()
+        else:
+            path, obj, rkind = result_scan.find_result(t0, target)
 
         env = envinfo.host_summary()
         perf_meta = _fetch_perf_meta(target)
@@ -298,10 +304,14 @@ def _on_bench_exit(kind: str, injected, t0: float) -> None:
             injected=bool(injected),
             perf_meta=perf_meta,
         )
+        eligible = _should_archive(record, perf_meta)
+        if observer:
+            record["id"] = observer.run_id
+            observer.render(record, obj, eligible)
         # Double gate (decision 2026-12-02): archive only when the server was
         # actually ready AND the benchmark produced valid metrics. Anything
         # else is dropped silently so the platform never sees half data.
-        if not _should_archive(record, perf_meta):
+        if not eligible:
             _debug(
                 f"skip archive: server_ready={(perf_meta or {}).get('ready')} "
                 f"status={record.get('status')}"
@@ -388,13 +398,22 @@ def _bootstrap() -> None:
     try:
         from benchvision_dump import perfmeta
 
-        start_meta = perfmeta.fetch((runstate.state().get("target") or {}).get("base_url"))
+        target = runstate.state().get("target") or {}
+        # Compare the same aggregate IDs at both ends of a PD run.
+        if kind == "bench_serve" and os.environ.get("BMV_OBSERVER_CONFIG"):
+            start_meta = _fetch_perf_meta(target)
+        else:
+            start_meta = perfmeta.fetch(target.get("base_url"))
         if start_meta:
             runstate.note("server_run_id_start", perfmeta.run_id_of(start_meta))
     except Exception:
         pass
     injected = autosave.maybe_inject(sys.argv, kind)
-    atexit.register(_on_bench_exit, kind, injected, t0)
+    observer = None
+    if kind == "bench_serve" and os.environ.get("BMV_OBSERVER_CONFIG"):
+        from benchvision_dump.observer import start
+        observer = start(sys.argv, runstate.state()["marker_id"])
+    atexit.register(_on_bench_exit, kind, injected, t0, observer)
     if injected:
         _debug(f"injected {' '.join(injected)}")
     _debug(f"tracking {kind} (pid={os.getpid()})")

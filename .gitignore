@@ -16,3 +16,6 @@ benchvision_dump/settings.json
 *.key
 *.whl
 .benchmark_vision/
+
+/sample.html
+/benchmark-output/

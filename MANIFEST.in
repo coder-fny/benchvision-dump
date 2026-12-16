@@ -1,3 +1,5 @@
 include README.md
 include benchvision_dump_hook.pth
 recursive-include tests *.py
+include OBSERVER.md observer-config.json
+include examples/smoke_observer.py
