@@ -1,3 +1,4 @@
+import {formatReport} from './report-layout.mjs';
 import {appendEplb} from './eplb.mjs';
 import {readFile, writeFile, rename} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -101,8 +102,8 @@ export async function enhance({runDir,config,coverage,client,frames,path}) {
   const data=JSON.stringify({groups,status:result.status??'未核验',interval:config.interval_ms??1000})
     .replaceAll('<','\\u003c');
   if (!html.includes('</header>') || !html.includes('id="pd-data"')) throw Error('Unexpected template');
-  const page = html.replaceAll(runDir,'本轮本地采集目录').replace('</header>',()=>'</header>'+panel.replace('OFFLINE_DATA',()=>data))
-    .replace('</head>',()=>style+'</head>')
+  const page = formatReport(html.replaceAll(runDir,'本轮本地采集目录'), style)
+    .replace('</header>',()=>'</header>'+panel.replace('OFFLINE_DATA',()=>data))
     .replace('<head>',`<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`);
   const report=await appendEplb(page,runDir,config,frames);
   await writeFile(path+'.tmp',report);

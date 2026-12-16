@@ -1,27 +1,76 @@
 <style>
-#capture-panel{border-block:1px solid var(--border);padding:20px 0;margin:24px 0}
+#capture-panel{margin:18px 0}
 #capture-panel .tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:12px 0}
-#capture-panel h2{margin:0 auto 0 0;font-size:20px}
+#capture-panel h2{margin:0 auto 0 0;font-size:19px;font-weight:600}
 #capture-panel :is(input,select,button){font:inherit;color:inherit;background:var(--background);border:1px solid var(--border);border-radius:7px;padding:5px 10px;max-width:100%}
 #capture-panel :is(button,summary,select){cursor:pointer}
-#capture-panel details{padding:9px 14px;background:var(--muted);margin:6px 0;border-radius:8px}
-#capture-panel summary{font-weight:600}
-#capture-panel dl{display:grid;grid-template-columns:minmax(110px,34%) 1fr;overflow-wrap:anywhere;font:14px/1.6 ui-monospace,monospace}
-#capture-panel :is(dt,dd){margin:0;padding:5px;border-bottom:1px solid var(--border)}
-#capture-panel dt{color:var(--muted-foreground)}
+#capture-panel details{background:var(--background);border-bottom:1px solid var(--border);padding:7px 10px}
+#capture-panel details[open]{border-radius:6px}
+#capture-panel summary{font-size:14px;font-weight:500}
+#capture-panel dl{display:grid;grid-template-columns:minmax(130px,30%) minmax(0,1fr);margin:8px 0 0;font:13px/1.5 ui-monospace,monospace;border:1px solid var(--border);border-radius:6px;overflow:hidden}
+#capture-panel :is(dt,dd){margin:0;padding:7px 11px;overflow-wrap:anywhere}
+#capture-panel dt{color:var(--muted-foreground);border-right:1px solid var(--border)}
+#capture-panel :is(dt:nth-child(4n+1),dd:nth-child(4n+2)){background:color-mix(in srgb,var(--muted) 68%,var(--background))}
+#capture-panel .capture-box>.tools:first-child{
+ position:relative;box-sizing:border-box;padding:11px 16px 11px 26px;
+ background:color-mix(in srgb,var(--band) 10%,var(--background));
+}
+#capture-panel .capture-box>.tools:first-child::before{
+ content:"";position:absolute;left:10px;top:50%;transform:translateY(-50%);
+ height:22px;width:4px;border-radius:4px;background:var(--band);
+}
+#capture-panel .tools:first-child :is(input,select,b){font-size:14px;box-sizing:border-box}
+@media(max-width:780px){
+ #capture-panel dl{grid-template-columns:minmax(92px,40%) minmax(0,1fr)}
+ #capture-panel :is(dt,dd){padding:6px;font-size:12px}
+}
+@media(max-width:600px){
+ #capture-panel .capture-box>.tools:first-child{gap:8px;padding-right:10px}
+ #capture-panel .capture-box>.tools:first-child::before{top:25px}
+ #capture-panel h2{font-size:17px}
+ #cap-filter{width:100%}
+ #capture-panel .capture-box+.capture-box h2{flex-basis:100%}
+ #capture-panel .tools select{flex:1 1 100px;min-width:0}
+}
+
+
+main #capture-panel .capture-box{
+  --band:#3978cc;
+  border:1px solid color-mix(in srgb,var(--band) 42%,var(--border));
+  border-top:2px solid color-mix(in srgb,var(--band) 65%,var(--border));
+  border-radius:10px;min-width:0;
+}
+main #capture-panel .capture-box+.capture-box{--band:#0b9289;margin-top:18px}
+main #capture-panel .capture-box>.tools:first-child{
+  margin:0;border-radius:8px 8px 0 0;border-top:0;
+  border-bottom:1px solid color-mix(in srgb,var(--band) 20%,var(--border));
+}
+main #capture-panel #cap-groups{padding:5px 10px 6px;overflow-wrap:anywhere}
+main #capture-panel #cap-groups details:last-child{border-bottom:0}
+main #capture-panel .plot-body{padding:10px 16px 14px;overflow-wrap:anywhere}
+@media(max-width:600px){
+  main #capture-panel #cap-groups{padding:4px}
+  main #capture-panel .plot-body{padding:7px 10px 12px}
+  main #capture-panel .plot-body .tools{gap:8px;font-size:13px}
+}
 #capture-panel canvas{width:100%;height:204px;display:block;cursor:crosshair}
 #capture-panel output{font-variant-numeric:tabular-nums;color:var(--blue)}
 #capture-panel output[data-role="D"]{color:var(--orange)}
 #capture-panel input[type=range]{flex:1;min-width:70px;accent-color:var(--blue)}
 </style>
 <section id="capture-panel">
+<div class="capture-box">
 <div class="tools"><h2>静态参数与采集质量</h2><b id="cap-status"></b><input id="cap-filter" type="search" placeholder="搜索参数、值或实例" aria-label="搜索静态参数"></div>
 <div id="cap-groups"></div>
+</div>
+<div class="capture-box">
 <div class="tools"><h2>实例时序</h2><select id="cap-engine" aria-label="实例与 Engine"></select>
 <select id="cap-key" aria-label="指标"><option value="num_requests_running">运行请求</option><option value="num_requests_waiting">等待请求</option><option value="kv_cache_usage_perc">KV Cache 使用率</option></select></div>
-<canvas id="cap-plot"></canvas><output id="cap-value"></output>
+<div class="plot-body"><canvas id="cap-plot"></canvas><output id="cap-value"></output>
 <div class="tools">起点<input type="range" aria-label="起点" id="cap-from">终点<input type="range" aria-label="终点" id="cap-to"><button id="cap-reset">完整时段</button></div>
-<small>横轴为采集开始后的秒数，含预热和收尾。缺测处断开，缩放仅影响本图。静态参数仅列出可核实的选定字段。</small>
+<small>横轴为采集开始后的时间（秒或分:秒），含预热和收尾。缺测处断开，缩放仅影响本图。静态参数仅列出可核实的选定字段。</small>
+</div>
+</div>
 </section>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
@@ -72,7 +121,10 @@ document.addEventListener('DOMContentLoaded',()=>{
    vals.forEach((v,j)=>{
      const i=a+j,p=x(i),delta=Math.abs(p-pointer);
      if(delta<dist){dist=delta;selected=i;}
-     if(i===a||i===b)c.fillText((frames[i].t*60).toFixed(2)+'s',p,190);
+     if(i===a||i===b){
+       const span=(frames[b].t-frames[a].t)*60;
+       c.fillText(bvDisplay.elapsed(frames[i].t*60,span,interval/1000)+(span>=60?'':'s'),p,190);
+     }
      if(!Number.isFinite(v))return;
      const connected=j&&Number.isFinite(vals[j-1])&&(frames[i].t-frames[i-1].t)*60000<=interval*1.5;
      if(connected){

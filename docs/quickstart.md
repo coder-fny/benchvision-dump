@@ -13,7 +13,7 @@
 | 已有 vLLM 推理服务 | 在压测环境安装后，从第 3 节开始 | 生成带本轮 ID 的 `report.html` |
 | 需要完整的服务端启动配置 | 服务端也安装 BVD，再按原项目脚本启动 | `/_perf_meta` 返回 `ready=True` |
 
-本文使用随包的 BenchVision Dump（简称 BVD）0.6.4+observer.3 和原版 Observer 0.3.5。示例面向 Linux 容器和 Bash。真实压测需要可用的 vLLM 服务和本地分词器。示例采用单实例、单 Engine，TP8 指八卡共同服务一个实例。
+本文使用随包的 BenchVision Dump（简称 BVD）0.6.4+observer.4 和原版 Observer 0.3.5。示例面向 Linux 容器和 Bash。真实压测需要可用的 vLLM 服务和本地分词器。示例采用单实例、单 Engine，TP8 指八卡共同服务一个实例。
 
 ## 2. 安装并先跑通一个样例
 
@@ -24,7 +24,7 @@
 ```bash
 python --version
 node --version
-python -m pip install --no-index ./benchvision_dump-0.6.4+observer.3-py3-none-any.whl ./vllm_bench_observer-0.3.5-py3-none-any.whl
+python -m pip install --no-index ./benchvision_dump-0.6.4+observer.4-py3-none-any.whl ./vllm_bench_observer-0.3.5-py3-none-any.whl
 vllm-bench-observer doctor
 ```
 
@@ -41,7 +41,7 @@ python examples/smoke_observer.py
 **服务端**是运行 `vllm serve` 的地方。单机时可用两个终端，一个跑服务，一个跑压测。如果需要服务端静态配置，在服务端的 vLLM 环境安装下面这个包，随后按项目原有脚本启动服务。两端共用同一 Python 环境时，跳过重复安装。
 
 ```bash
-python -m pip install --no-index ./benchvision_dump-0.6.4+observer.3-py3-none-any.whl
+python -m pip install --no-index ./benchvision_dump-0.6.4+observer.4-py3-none-any.whl
 ```
 
 已运行的服务不会自动加载新装的插件。可以先看已有指标，在允许重启时再加载 BVD。服务端的 `/_perf_meta` 包含环境与配置，请仅向受信任的压测端开放。
@@ -126,6 +126,8 @@ itask cp "你的任务名:/远端完整路径/report/report.html" ./qwen-report.
 2. **再确认压测条件。** 搜索 `tensor-parallel-size`、`max-model-len` 或 `random_input_len`。只有负载和部署条件一致，性能差异才容易解释。
 3. **看用户体验。** TTFT 是等到首个输出 token 的时间，TPOT 是后续每个输出 token 平均耗时。P50 是中位数。样本少时不要用 P99 判断稳定性。
 4. **看资源与吞吐。** 在“实例时序”里切换运行请求、等待请求、KV Cache。拖动起点和终点查看繁忙区间。曲线包含启动及收尾，正式吞吐请看客户端摘要，末次采样可能早于最后一批请求完成。
+
+在“请求负载”或“完成速率”标题右侧切换显示窗口，只会调整当前图的范围。点击“统计口径”查看时间边界，拖动“采样点检查”滑块，在逐 Engine 明细中查看完整时间戳。多实例图例按实例分组，悬停在 E0 等按钮上可查看全名，点击可隐藏或显示对应曲线。
 
 ### 实测参考 · Qwen3-VL-32B-Instruct
 

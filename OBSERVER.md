@@ -5,7 +5,7 @@
 压测端需要 Python 3.10+、Node.js 18+ 和支持 --save-result、--save-detailed、--result-filename 的 vllm bench serve。解压后在压测环境执行以下命令。使用随包原版 Observer 0.3.5。若装过 0.3.5+offline.1，显式安装下列 wheel 会切回原版。
 
 ```bash
-python -m pip install ./benchvision_dump-0.6.4+observer.3-py3-none-any.whl ./vllm_bench_observer-0.3.5-py3-none-any.whl
+python -m pip install ./benchvision_dump-0.6.4+observer.4-py3-none-any.whl ./vllm_bench_observer-0.3.5-py3-none-any.whl
 vllm-bench-observer doctor
 vllm-bench-observer assets ./observer-assets
 ```

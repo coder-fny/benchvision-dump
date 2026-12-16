@@ -5,7 +5,7 @@
 把性能指标、启动参数、运行环境与代码版本保存在本地 JSON 中，方便追溯两次压测之间的配置差异。
 
 - Python >= 3.9，纯 Python 包（`py3-none-any`）
-- 当前版本：0.6.4
+- 当前版本：[0.6.4+observer.4](docs/releases/0.6.4+observer.4.md)
 - 数据目录：默认 `~/.benchmark_vision`（`runs/`、`servers/`、`pending/`）
 
 ## 可选的离线 HTML 报告
@@ -89,7 +89,7 @@ python3 -m build                    # 推荐（需 pip install build）
 python3 setup.py bdist_wheel
 ```
 
-产物：`dist/benchvision_dump-0.6.4-py3-none-any.whl`。
+产物：`dist/benchvision_dump-0.6.4+observer.4-py3-none-any.whl`。
 `setup.py` 里的自定义 `build_py` 负责把 `benchvision_dump_hook.pth` 放进 wheel 根目录，
 这是自动挂载生效的前提，不要删除。
 

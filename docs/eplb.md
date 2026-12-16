@@ -3,7 +3,7 @@
 使用 Python 3.10+、Node.js 18+ 和随包的两个 wheel。在压测环境进入解压目录，首次安装或从旧版升级后重新运行压测。服务端已有可用的 BVD 元数据接口时，采集端升级无需重启服务。
 
 ```bash
-python -m pip install --no-index ./benchvision_dump-0.6.4+observer.3-py3-none-any.whl ./vllm_bench_observer-0.3.5-py3-none-any.whl
+python -m pip install --no-index ./benchvision_dump-0.6.4+observer.4-py3-none-any.whl ./vllm_bench_observer-0.3.5-py3-none-any.whl
 vllm-bench-observer doctor
 python examples/smoke_observer.py
 ```
