@@ -1,0 +1,55 @@
+benchvision_dump/report-style.html
+  s_94679b693d25dc::t_34a9eb2beb0e73 9-200
+benchvision_dump/report-view.mjs
+  s_94679b693d25dc::t_34a9eb2beb0e73 1-33,82-156,158
+  s_94679b693d25dc::t_b3d0372438dba2 34-81,157
+MANIFEST.in
+  s_94679b693d25dc::t_00a2cbf58b12f5 3
+  s_94679b693d25dc::t_fe062dfb11da39 6-8
+examples/smoke_observer.py
+  s_94679b693d25dc::t_00a2cbf58b12f5 108-113
+docs/quickstart.md
+  s_94679b693d25dc::t_34a9eb2beb0e73 16,27,44
+  s_94679b693d25dc::t_00a2cbf58b12f5 130-131
+docs/eplb.md
+  s_94679b693d25dc::t_34a9eb2beb0e73 6
+tests/test_report_layout.mjs
+  s_94679b693d25dc::t_00a2cbf58b12f5 1-64
+setup.cfg
+  s_94679b693d25dc::t_34a9eb2beb0e73 3
+benchvision_dump/offline.mjs
+  s_94679b693d25dc::t_b3d0372438dba2 1
+  s_94679b693d25dc::t_00a2cbf58b12f5 105-106
+benchvision_dump/panel.html
+  s_94679b693d25dc::t_34a9eb2beb0e73 2,4,9-55,62,65-66,69,71-73,124-127
+  s_94679b693d25dc::t_3b7cb9f0ec81ab 7-8
+OBSERVER.md
+  s_94679b693d25dc::t_34a9eb2beb0e73 8
+benchvision_dump/report-layout.mjs
+  s_94679b693d25dc::t_b3d0372438dba2 1-182
+README.md
+  s_94679b693d25dc::t_ca477fd3cee613 8,92
+docs/releases/0.6.4+observer.4.md
+  s_94679b693d25dc::t_d5e547f5a676db 1-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ad27d1bd1a0cd8d7b131dcc9868eb95a56d7b1b2",
+  "prompts": {},
+  "sessions": {
+    "s_94679b693d25dc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27cb9-fdb8-73a3-b59e-f2216321c33f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "ghost951021 <49808289+ghost951021@users.noreply.github.com>"
+    }
+  },
+  "trace_turns": {
+    "t_00a2cbf58b12f5": 52,
+    "t_34a9eb2beb0e73": 52,
+    "t_b3d0372438dba2": 52
+  }
+}
