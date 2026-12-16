@@ -9,6 +9,7 @@ import sys
 import time
 
 from .capture import detector, result_scan
+from .eplb import LogWindow
 
 
 def _log(message):
@@ -93,6 +94,7 @@ class Session:
         self.previous = self.signature()
         if self.previous and not target["append"] and not target["result_filename"]:
             raise FileExistsError(self.path)
+        self.eplb = LogWindow(config)
         argv.extend(extra)
         _log(f"采集中 {self.root}")
 
@@ -112,6 +114,8 @@ class Session:
         return None, None, None
 
     def stop(self):
+        if hasattr(self, "eplb"):
+            self.eplb.finish()
         proc = self.process
         if proc is None or proc.poll() is not None:
             return
@@ -132,6 +136,10 @@ class Session:
             return
         try:
             _write(self.root / "client-result.json", obj)
+            _write(self.root / "eplb-log.json", {
+                "run_id": self.run_id, "events": self.eplb.events,
+                "warnings": self.eplb.warnings,
+            })
             settings = dict(self.settings.get("report", {}))
             settings.setdefault("title", "BenchVision · vLLM 推理压测")
             _write(self.root / "report-settings.json", settings)

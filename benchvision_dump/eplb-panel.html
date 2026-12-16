@@ -1,0 +1,28 @@
+<section class="server-metric-section" id="eplb">
+<style>
+#eplb .ep-row,#ep-key{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+#eplb .ep-row{justify-content:space-between}
+#eplb h3{margin:0}
+#eplb :is(select,button){font:inherit;color:inherit;background:var(--background);border:1px solid var(--border);padding:5px 10px;border-radius:7px;max-width:100%;cursor:pointer}
+#ep-key{margin:12px 0}
+#ep-key span:before{content:"";display:inline-block;width:10px;height:10px;background:var(--c);border-radius:2px;margin-right:6px}
+#ep-layers{overflow-x:auto}
+#ep-layers table{width:100%;text-align:right;border-collapse:collapse}
+#ep-layers td{padding:8px;border-bottom:1px solid var(--border)}
+#ep-layers td:first-child{text-align:left}
+#ep-layers tr:first-child{font-weight:600;background:var(--muted)}
+#ep-warning:empty{display:none}
+#ep-point{overflow-wrap:anywhere}
+</style>
+<div class="ep-row"><h3>EPLB · 专家负载均衡度</h3><select id="ep-source" aria-label="EPLB 数据源"></select></div>
+<p id="ep-info" class="text-small text-muted"></p>
+<p id="ep-warning" class="text-small"></p>
+<div id="ep-view" hidden>
+<div class="text-small" id="ep-key"></div>
+<canvas id="ep-chart" style="width:100%;display:block;cursor:crosshair"></canvas>
+<div class="ep-row"><output id="ep-point"></output><button id="ep-worst">定位最低均衡度</button></div>
+<input id="ep-slider" aria-label="EPLB 采样序号" type="range" min="0" style="width:100%;accent-color:var(--blue)">
+<div id="ep-layers"></div>
+<p id="ep-note" class="text-small text-muted"></p>
+</div>
+</section>

@@ -1,0 +1,186 @@
+# BenchVision 新手指南
+
+用一次 `vllm bench serve` 生成一份可以离线打开的 HTML 压测报告。报告里可以查模型配置、首字延迟、吞吐量，还能看到压测过程中运行请求数和 KV Cache 占用的变化。
+
+> **先记住一个开关。** 安装完成后，在运行压测的终端设置 `BMV_OBSERVER_CONFIG`。以后在这个终端运行 `vllm bench serve`，BVD 会自动启动采集、保存详细结果并生成报告。换终端或重进容器后需要重新设置。插件不会自动上传报告。
+
+## 1. 选一条适合你的路线
+
+| 你手头有什么 | 从哪里开始 | 成功标志 |
+| --- | --- | --- |
+| 只拿到一份报告 | 直接双击 `report.html`，看第 6 节 | 浏览器能切换指标 |
+| 只有笔记本，没有推理卡 | 做第 2 节的模拟验证 | 生成 `sample.html` |
+| 已有 vLLM 推理服务 | 在压测环境安装后，从第 3 节开始 | 生成带本轮 ID 的 `report.html` |
+| 需要完整的服务端启动配置 | 服务端也安装 BVD，再按原项目脚本启动 | `/_perf_meta` 返回 `ready=True` |
+
+本文使用随包的 BenchVision Dump（简称 BVD）0.6.4+observer.3 和原版 Observer 0.3.5。示例面向 Linux 容器和 Bash。真实压测需要可用的 vLLM 服务和本地分词器。示例采用单实例、单 Engine，TP8 指八卡共同服务一个实例。
+
+## 2. 安装并先跑通一个样例
+
+把 `BenchVision-Quickstart.zip` 解压到可写目录，在终端进入 `BenchVision-Quickstart` 文件夹。下文的相对路径都以这个文件夹为起点。
+
+**压测端**是运行 `vllm bench serve` 的地方。先激活平时用来压测的 Python 环境。只想看模拟结果时，可以用单独的 Python 虚拟环境，无需安装 vLLM。
+
+```bash
+python --version
+node --version
+python -m pip install --no-index ./benchvision_dump-0.6.4+observer.3-py3-none-any.whl ./vllm_bench_observer-0.3.5-py3-none-any.whl
+vllm-bench-observer doctor
+```
+
+确认 Python 至少为 3.10，Node.js 至少为 18，`doctor` 输出中的 `node` 有实际路径。若系统只有 `python3`，把本文的 `python` 换成 `python3`。请使用包内的两个 wheel，早期单独改造的 `0.3.5+offline.1` 与本教程不兼容。
+
+**可选的安装自检**会启动本机模拟端点，自动执行断言。正常结束后，打开当前目录下的 `sample.html`。其中的数字只用于检查安装。
+
+```bash
+python examples/smoke_observer.py
+```
+
+## 3. 确认服务端已经就绪
+
+**服务端**是运行 `vllm serve` 的地方。单机时可用两个终端，一个跑服务，一个跑压测。如果需要服务端静态配置，在服务端的 vLLM 环境安装下面这个包，随后按项目原有脚本启动服务。两端共用同一 Python 环境时，跳过重复安装。
+
+```bash
+python -m pip install --no-index ./benchvision_dump-0.6.4+observer.3-py3-none-any.whl
+```
+
+已运行的服务不会自动加载新装的插件。可以先看已有指标，在允许重启时再加载 BVD。服务端的 `/_perf_meta` 包含环境与配置，请仅向受信任的压测端开放。
+
+**回到压测端**，在解压目录执行下面的检查。同一容器使用 `127.0.0.1`。不同容器请改成压测端可达的服务地址，并同步修改第 4 节的指标地址。`BASE_URL` 末尾不加 `/v1`。
+
+```bash
+export BASE_URL=http://127.0.0.1:8000
+curl -sS -o /dev/null -w '健康检查 HTTP %{http_code}\n' "$BASE_URL/health"
+curl -fsS "$BASE_URL/v1/models" | python -c 'import json,sys; print([m["id"] for m in json.load(sys.stdin)["data"]])'
+curl -fsS "$BASE_URL/metrics" | grep -E '^vllm:(num_requests_running|num_requests_waiting|kv_cache_usage_perc)\{'
+curl -fsS "$BASE_URL/_perf_meta" | python -c 'import json,sys; m=json.load(sys.stdin); print("ready=",m.get("ready"),"TP=",m.get("tensor_parallel_size"))'
+```
+
+- 健康检查应为 200。记下模型列表中的服务名，如 `qwen3-vl-32b`。
+- 指标应包含运行数、等待数和 KV Cache 使用率。记下 `engine="0"` 里的编号。空闲时数值为 0 很正常。
+- `/_perf_meta` 返回 404 时，仍可尝试采集客户端结果和动态指标。服务端配置可能不完整，BVD 也可能跳过 JSON 归档。若服务需要鉴权，请沿用项目已有的认证方式。
+
+## 4. 开启本轮报告
+
+先复制一份单实例配置。首次执行即可，后续保留自己修改过的文件。
+
+```bash
+cp -n examples/observer-single.json my-observer.json
+export BMV_OBSERVER_CONFIG="$PWD/my-observer.json"
+```
+
+用文本编辑器打开 `my-observer.json`，按下表核对。与默认值一致时无需修改。
+
+| 配置项 | 默认值 | 什么时候要改 |
+| --- | --- | --- |
+| `url` | `http://127.0.0.1:8000/metrics` | 服务不在本机 8000 端口时，填第 3 节能访问的完整指标地址 |
+| `engine_ids` | `["0"]` | 按指标中的实际编号填写，如 `["0","1"]`。不能按卡数推断 |
+| `output_dir` | `./benchmark-output` | 相对路径从运行压测时的目录算起。固定存放位置可写绝对路径 |
+| `interval_ms` | `1000` | 每秒采一次。修改后要保证 `timeout_ms` 不大于它 |
+| `duration_ms` | `7200000` | 上限两小时，需覆盖启动、预热、正式测量和收尾 |
+
+```bash
+python -m json.tool "$BMV_OBSERVER_CONFIG" > /dev/null && echo "配置 JSON 格式正确"
+```
+
+这条命令只检查语法，端点连通性在实际运行时检查。单实例模板把整机放在 Observer 的 `D` 栏。它默认不验证进程身份，因此无需填写 PID，部分速率可能显示未核验。需要核验时见第 8 节。
+
+## 5. 跑第一轮真实压测
+
+已有可用的 `vllm bench serve` 命令时，直接在第 4 节的终端运行即可。**不要再追加 `--observer` 或 `--observer-config`**，否则 BVD 会跳过自己的采集器。也无需执行 `vllm-bench-observer install`。
+
+没有现成命令时，可用下面的短测。先把 `MODEL` 改成第 3 节查到的服务名，把 `TOKENIZER` 改为压测端实际能读取的模型或分词器目录。请在允许压测的测试服务上执行。
+
+```bash
+export MODEL=qwen3-vl-32b
+export TOKENIZER=/home/admin/model
+vllm bench serve --backend vllm --base-url "$BASE_URL" \
+  --model "$MODEL" --tokenizer "$TOKENIZER" \
+  --dataset-name random --random-input-len 512 --random-output-len 128 \
+  --num-prompts 4 --max-concurrency 2 --ignore-eos \
+  --percentile-metrics ttft,tpot,itl,e2el --metric-percentiles 50,90,99
+```
+
+启动时看第一行，压测进程退出后看第二行。每次运行的 ID 都不同。
+
+```text
+[bvd observer] 采集中 …/benchmark-output/<运行 ID>
+[bvd observer] 报告 …/benchmark-output/<运行 ID>/report/report.html
+```
+
+只看到压测成功并不能确认采集成功。若没有第二行，先看第 7 节。使用默认输出目录时，可以这样列出报告。
+
+```bash
+find ./benchmark-output -name report.html -print
+```
+
+**从 iTask 下载报告**时，在本地电脑终端运行下面的命令。把任务名和路径换成自己的，路径使用上面第二行打印的绝对路径。
+
+```bash
+itask cp "你的任务名:/远端完整路径/report/report.html" ./qwen-report.html
+```
+
+## 6. 打开报告，先看这四处
+
+1. **先确认数据完整。** 对照终端的运行 ID、完成数和失败数。查看“静态参数与采集质量”中的有效抓取数、失败数和进程连续性。未采集与数值 0 含义不同。
+2. **再确认压测条件。** 搜索 `tensor-parallel-size`、`max-model-len` 或 `random_input_len`。只有负载和部署条件一致，性能差异才容易解释。
+3. **看用户体验。** TTFT 是等到首个输出 token 的时间，TPOT 是后续每个输出 token 平均耗时。P50 是中位数。样本少时不要用 P99 判断稳定性。
+4. **看资源与吞吐。** 在“实例时序”里切换运行请求、等待请求、KV Cache。拖动起点和终点查看繁忙区间。曲线包含启动及收尾，正式吞吐请看客户端摘要，末次采样可能早于最后一批请求完成。
+
+### 实测参考 · Qwen3-VL-32B-Instruct
+
+A2 910B2C 八卡，TP8、DP1、BF16，最大上下文 262144。两轮都用并发 4、8 个请求、1 秒采样。下表来自实际压测，供读图参考。第 5 节短测的负载更小，不应期待相同数字。
+
+| 场景 | 成功 | TTFT P50 | TPOT P50 | 输出吞吐 | 有效采样 |
+| --- | --- | --- | --- | --- | --- |
+| 4096 输入、1536 输出 | 8/8 | 989.58 ms | 15.36 ms/token | 250.00 token/s | 59/59 |
+| 1024 文本加一张 448×448 图片、500 输出 | 8/8 | 393.82 ms | 14.53 ms/token | 260.87 token/s | 25/25 |
+
+若要复现图文负载，保留前面设置的三个变量，在支持 `random-mm` 的版本上运行以下命令。每条请求带一张随机图片，此测试只衡量性能。
+
+```bash
+vllm bench serve --backend openai-chat --endpoint /v1/chat/completions \
+  --base-url "$BASE_URL" --model "$MODEL" --tokenizer "$TOKENIZER" \
+  --dataset-name random-mm --random-mm-base-items-per-request 1 \
+  --random-mm-num-mm-items-range-ratio 0 --random-mm-bucket-config '{(448, 448, 1): 1.0}' \
+  --random-input-len 1024 --random-output-len 500 --ignore-eos \
+  --num-prompts 8 --max-concurrency 4 --seed 42 \
+  --percentile-metrics ttft,tpot,itl,e2el --metric-percentiles 50,90,99
+```
+
+分享前检查模型路径、实例标识与错误信息。通常只需发送 `report.html`。原始目录可能包含请求内容、环境信息和启动参数，请保留在受控环境中。
+
+## 7. 没有报告时怎么查
+
+| 现象 | 优先检查 |
+| --- | --- |
+| 没有“采集中” | 在压测终端执行 `echo "$BMV_OBSERVER_CONFIG"` 和 `which python vllm`。检查 BVD 是否装在运行 vLLM 的环境、是否被 `BMV_DISABLE` 或 `bvd disable` 关闭 |
+| 提示“未启用”或预检失败 | 检查原版 Observer 0.3.5 和 Node 版本，再看本轮目录的 `collector.log`、`capture/preflight.json`。确认地址、Engine 编号和三项基础指标 |
+| 压测成功但没有报告 | 看 `report-build.log` 和 `capture/capture-result.json`。检查目录可写、运行时间足够覆盖两次采样、是否有本轮结果文件。单个展示输入上限为 32 MiB |
+| 报告有图但静态参数少 | 核对服务端是否安装并加载 BVD，检查 `/_perf_meta`。若用了基础模板，进程身份未核验是预期行为 |
+| 昇腾启动报 `Failed to infer device type` | 若使用继承系统包的虚拟环境，在启动服务前确认 `VLLM_PLUGINS` 包含 `ascend`、原项目所需插件及 `benchvision_meta`。不要只保留 BVD 插件 |
+| 没有 BVD 归档但有 HTML | 两者各自判断是否能输出。运行 `bvd list` 查看归档，核对服务就绪状态和启动信息 |
+
+查询本轮采集状态时，将路径换成“采集中”后面的目录。
+
+```bash
+RUN_DIR="./benchmark-output/替换为本轮运行ID"
+cat "$RUN_DIR/capture/capture-result.json"
+tail -n 30 "$RUN_DIR/collector.log"
+tail -n 30 "$RUN_DIR/report-build.log"
+```
+
+## 8. 日常复用和进阶配置
+
+**下次运行**时，进入原目录，重新激活 Python 环境，执行 `export BMV_OBSERVER_CONFIG="$PWD/my-observer.json"` 后运行原压测命令。若引用了 `BASE_URL`、`MODEL`、`TOKENIZER`，也要在新终端重新设置。取消自动报告用 `unset BMV_OBSERVER_CONFIG`，这会保留 BVD 原有本地归档能力。
+
+**同机核验进程身份。** 在 Linux 压测端能读取服务的 `/proc` 时，首次运行 `vllm-bench-observer assets ./observer-assets`，再用 `ps -eo pid,ppid,args | grep -E 'vllm serve|EngineCore'` 找到对应服务的 API 进程和 EngineCore 进程。确认二者属于同一实例。将 `requirements.identity.required` 改为 `true`，并在首个目标对象中添加下面的字段，注意相邻字段之间用逗号分隔。示例路径、PID 都要替换，重启服务后请重新核对。
+
+```json
+"identity_command": [
+  "python", "/绝对路径/observer-assets/scripts/capture-kit/capture/capture_identity.py",
+  "--pid", "1234", "--engine-pid", "0=5678"
+]
+```
+
+**P/D 分离部署。** 根目录的 `observer-config.json` 是双实例模板。先另存副本，按实际情况调整 P 和 D 的地址、Engine 列表与身份采集命令，再将 `BMV_OBSERVER_CONFIG` 指向副本。身份命令会执行，只使用可信配置。远程服务的进程信息要在服务所在主机读取。只有真实分离部署才用 P/D 专项图分析两侧差异。

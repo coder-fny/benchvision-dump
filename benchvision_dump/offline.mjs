@@ -1,3 +1,4 @@
+import {appendEplb} from './eplb.mjs';
 import {readFile, writeFile, rename} from 'node:fs/promises';
 import {join} from 'node:path';
 
@@ -40,8 +41,9 @@ export async function enhance({runDir,config,coverage,client,frames,path}) {
     try { return JSON.parse(await readFile(join(runDir,'capture',file),'utf8')); }
     catch(e) { if(e.code==='ENOENT') return fallback; throw e; }
   }
-  const [html,panel,ids,result,preflight] = await Promise.all([
+  const [html,panel,style,ids,result,preflight] = await Promise.all([
     readFile(path,'utf8'), readFile(new URL('panel.html',import.meta.url),'utf8'),
+    readFile(new URL('report-style.html',import.meta.url),'utf8'),
     optional('identity_before.json',[]), optional('capture-result.json',{}), optional('preflight.json',{})
   ]);
   for (const item of [...ids,result,coverage,preflight]) {
@@ -100,8 +102,10 @@ export async function enhance({runDir,config,coverage,client,frames,path}) {
     .replaceAll('<','\\u003c');
   if (!html.includes('</header>') || !html.includes('id="pd-data"')) throw Error('Unexpected template');
   const page = html.replaceAll(runDir,'本轮本地采集目录').replace('</header>',()=>'</header>'+panel.replace('OFFLINE_DATA',()=>data))
+    .replace('</head>',()=>style+'</head>')
     .replace('<head>',`<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">`);
-  await writeFile(path+'.tmp',page);
+  const report=await appendEplb(page,runDir,config,frames);
+  await writeFile(path+'.tmp',report);
   await rename(path+'.tmp',path);
 }
 

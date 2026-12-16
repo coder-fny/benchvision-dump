@@ -10,6 +10,8 @@
 
 ## 可选的离线 HTML 报告
 
+首次使用请看 [新手指南](docs/quickstart.md)。MoE 服务可查看 [EPLB 采集与判读](docs/eplb.md)。
+
 设置 `BMV_OBSERVER_CONFIG` 后，BVD 在 `vllm bench serve` 启动时调用 Observer 0.3.5，退出时将本轮静态配置、动态曲线和压测结果合并到一个本地 HTML。默认关闭。详见 [安装、配置和验证](OBSERVER.md)。
 
 ## 工作原理

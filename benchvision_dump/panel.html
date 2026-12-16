@@ -11,6 +11,7 @@
 #capture-panel dt{color:var(--muted-foreground)}
 #capture-panel canvas{width:100%;height:204px;display:block;cursor:crosshair}
 #capture-panel output{font-variant-numeric:tabular-nums;color:var(--blue)}
+#capture-panel output[data-role="D"]{color:var(--orange)}
 #capture-panel input[type=range]{flex:1;min-width:70px;accent-color:var(--blue)}
 </style>
 <section id="capture-panel">
@@ -58,24 +59,28 @@ document.addEventListener('DOMContentLoaded',()=>{
    const max=percent?1:vals.reduce((m,v)=>Math.max(m,v??0),1);
    const x=i=>46+(frames[i].t-frames[a].t)/(frames[b].t-frames[a].t)*(w-82);
    const y=v=>166-146*v/max;
-   const fmt=v=>Number.isFinite(v)?(percent?(v*100).toFixed(1)+'%':Number(v.toFixed(2))):'缺测';
+   const fmt=v=>Number.isFinite(v)?(percent?(v*100).toFixed(1)+'%':v.toLocaleString('en-US',{maximumFractionDigits:2})):'缺测';
    c.font='12px system-ui';c.fillStyle=getComputedStyle(plot).color;
-   c.strokeStyle='#8796ae44';
+   c.strokeStyle='#8796ae33';
    for(let j=0;j<=4;j++){
-     const v=max*j/4;c.fillText(fmt(v),0,y(v)+4);
+     const v=max*j/4;c.fillText(fmt(v),0,y(v)+4,43);
      c.beginPath();c.moveTo(46,y(v));c.lineTo(w-36,y(v));c.stroke();
    }
-   c.textAlign='center';c.strokeStyle=c.fillStyle='#3583ed';c.lineWidth=2;
+   $('value').dataset.role=engine.value[0];
+   c.textAlign='center';c.strokeStyle=c.fillStyle=getComputedStyle($('value')).color;c.lineWidth=2;
    let selected=b,dist=Infinity;
    vals.forEach((v,j)=>{
      const i=a+j,p=x(i),delta=Math.abs(p-pointer);
      if(delta<dist){dist=delta;selected=i;}
      if(i===a||i===b)c.fillText((frames[i].t*60).toFixed(2)+'s',p,190);
      if(!Number.isFinite(v))return;
-     if(j&&Number.isFinite(vals[j-1])&&(frames[i].t-frames[i-1].t)*60000<=interval*1.5){
+     const connected=j&&Number.isFinite(vals[j-1])&&(frames[i].t-frames[i-1].t)*60000<=interval*1.5;
+     if(connected){
        c.beginPath();c.moveTo(x(i-1),y(vals[j-1]));c.lineTo(p,y(v));c.stroke();
      }
-     c.beginPath();c.arc(p,y(v),vals.length>200?1:2.6,0,Math.PI*2);c.fill();
+     if(!connected||vals.length*8<w-82){
+       c.beginPath();c.arc(p,y(v),2.5,0,Math.PI*2);c.fill();
+     }
    });
    c.fillRect(x(selected),14,1,155);
    $('value').textContent=frames[selected].time+'  ·  '+key.selectedOptions[0].text+'  '+fmt(vals[selected-a]);

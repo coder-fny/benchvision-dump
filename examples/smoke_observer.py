@@ -34,6 +34,11 @@ class Endpoint(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
             return
+        if self.path == '/D/metrics':
+            # Test fixture only. Never emit these values for real runs.
+            for layer,ratio in enumerate([1.1,1.2+busy/10,1.3,1.05]):
+                for phase,v in [('current',ratio),('update',1+(ratio-1)/2)]:
+                    text += f'eplb:expert_hotness:imbalance{{rank="0",phase="{phase}",layer="{layer}"}} {v}\n'
         self.send_response(200)
         self.end_headers()
         self.wfile.write(text.encode())
@@ -53,6 +58,9 @@ def test(tmp):
         identity=dict(schema_version='capture.identity.v1',host_boot_id='test',exporter=proc,
                       engines={'0':proc})
         t['identity_command']=[sys.executable,'-c',f'print({json.dumps(identity)!r})']
+    worker = tmp/'eplb.log'
+    worker.touch()
+    config['capture']['eplb_logs']=[dict(target_id='P0',path=str(worker))]
     path=tmp/'config.json'
     path.write_text(json.dumps(config))
     env=dict(os.environ,no_proxy='127.0.0.1',NO_PROXY='127.0.0.1',BMV_HOME=str(tmp/'home'),BMV_OBSERVER_CONFIG=str(path),
@@ -60,7 +68,11 @@ def test(tmp):
     cmd=tmp/'vllm'
     cmd.write_text("""import json,sys,time,pathlib
 assert '--save-detailed' in sys.argv and '--save-result' in sys.argv
-time.sleep(2.2)
+for step in range(11):
+    time.sleep(.2)
+    ratio=[.91,.85,.76,.64,.81,.92,.94,.87,.89,.95,.97][step]
+    with open("eplb.log","a") as f:
+        print(f"EPLB step: {step} for model Demo-MoE: avg_tokens={ratio*100:.2f}, max_tokens=100, balancedness={ratio:.4f},",file=f)
 name=sys.argv[sys.argv.index('--result-filename')+1]
 folder=sys.argv[sys.argv.index('--result-dir')+1] if '--result-dir' in sys.argv else '.'
 data=dict(model_id='Demo-32B',duration=2.2,num_prompts=3,completed=3,failed=0,
@@ -86,6 +98,13 @@ data=dict(model_id='Demo-32B',duration=2.2,num_prompts=3,completed=3,failed=0,
                   'tensor-parallel-size','cap-plot','模拟 P/D','service-prefill','service-decode']:
         assert value in html,value
     assert 'SECRET_TEST' not in html and str(tmp) not in html
+    eplb=json.loads((report.parent/'eplb.json').read_text())
+    log,metric=eplb['series']
+    assert log['target']=='P0' and min(p['balancedness'] for p in log['points'])==.64
+    assert metric['target']=='D0' and len(metric['points'])>=2
+    assert all(len(p['layers'])==4 and p['current_max']>p['update_max'] for p in metric['points'])
+    assert 'id="bv-summary"' not in html and 'id="eplb"' in html
+    assert html.index('服务端专项指标') < html.index('专家负载均衡度') < html.index('id="server-estimates"')
     shutil.copy(report,'sample.html')
 
 

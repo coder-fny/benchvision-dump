@@ -1,0 +1,23 @@
+<style id="bvd-report-style">
+.canonical-kpis,.metric-scale,.table,#pd-diagnostic,#capture-panel,#eplb{font-variant-numeric:tabular-nums}
+.canonical-kpis strong{line-height:1.35;margin:5px 0;font-size:clamp(17px,1.7vw,24px)}
+.canonical-kpis small{color:var(--muted-foreground)}
+.canonical-kpis>div{padding:14px 16px}
+.metric-plot figcaption,.server-metric-section h3{font-weight:600}
+.metric-bar-row{align-items:center}
+.metric-track,.metric-fill{border-radius:3px}
+main svg line[stroke="var(--border)"]{stroke-opacity:.6}
+main svg polyline{stroke-linejoin:round;stroke-linecap:round}
+#pd-chart-transfer svg circle[r="3"][pointer-events="none"]{r:2px;stroke-width:1.5}
+@media(max-width:600px){.canonical-kpis>div{padding:10px}.canonical-kpis strong{font-size:16px}}
+</style>
+<script>
+document.addEventListener('DOMContentLoaded',()=>{
+  // Group integer digits only. Keep the source precision and embedded evidence intact.
+  for(const value of document.querySelectorAll('.canonical-kpis strong,.metric-bar-value')){
+    if(value.childElementCount)continue;
+    value.textContent=value.textContent.replace(/(^|\s)(\d{4,})(?=\.|\s|%|$)/g,
+      (_,space,digits)=>space+digits.replace(/\B(?=(\d{3})+$)/g,','));
+  }
+});
+</script>
