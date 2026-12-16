@@ -2,7 +2,7 @@
 
 用一次 `vllm bench serve` 生成一份可以离线打开的 HTML 压测报告。报告里可以查模型配置、首字延迟、吞吐量，还能看到压测过程中运行请求数和 KV Cache 占用的变化。
 
-> **先记住一个开关。** 安装完成后，在运行压测的终端设置 `BMV_OBSERVER_CONFIG`。以后在这个终端运行 `vllm bench serve`，BVD 会自动启动采集、保存详细结果并生成报告。换终端或重进容器后需要重新设置。插件不会自动上传报告。
+> **安装后直接压测。** 在运行 `vllm bench serve` 的环境中安装第 2 节的两个包，按原命令压测。默认自动识别地址和拓扑，正常退出后打开 `./benchmark-output/<运行 ID>/report/report.html`。报告只保存在本地。
 
 ## 1. 选一条适合你的路线
 
@@ -13,18 +13,18 @@
 | 已有 vLLM 推理服务 | 在压测环境安装后，从第 3 节开始 | 生成带本轮 ID 的 `report.html` |
 | 需要完整的服务端启动配置 | 服务端也安装 BVD，再按原项目脚本启动 | `/_perf_meta` 返回 `ready=True` |
 
-本文使用随包的 BenchVision Dump（简称 BVD）0.6.4+observer.4 和原版 Observer 0.3.5。示例面向 Linux 容器和 Bash。真实压测需要可用的 vLLM 服务和本地分词器。示例采用单实例、单 Engine，TP8 指八卡共同服务一个实例。
+本文使用随包的 BenchVision Dump（简称 BVD）0.6.4+observer.5 和原版 Observer 0.3.5。示例面向 Linux 容器和 Bash。真实压测需要可用的 vLLM 服务和本地分词器。示例采用单实例、单 Engine，TP8 指八卡共同服务一个实例。
 
 ## 2. 安装并先跑通一个样例
 
-把 `BenchVision-Quickstart.zip` 解压到可写目录，在终端进入 `BenchVision-Quickstart` 文件夹。下文的相对路径都以这个文件夹为起点。
+把 `BenchVision-Quickstart-observer.5.zip` 解压到可写目录，在终端进入包含两个 wheel 的文件夹。下文的相对路径都以这个文件夹为起点。
 
 **压测端**是运行 `vllm bench serve` 的地方。先激活平时用来压测的 Python 环境。只想看模拟结果时，可以用单独的 Python 虚拟环境，无需安装 vLLM。
 
 ```bash
 python --version
 node --version
-python -m pip install --no-index ./benchvision_dump-0.6.4+observer.4-py3-none-any.whl ./vllm_bench_observer-0.3.5-py3-none-any.whl
+python -m pip install --no-index ./benchvision_dump-0.6.4+observer.5-py3-none-any.whl ./vllm_bench_observer-0.3.5-py3-none-any.whl
 vllm-bench-observer doctor
 ```
 
@@ -41,12 +41,12 @@ python examples/smoke_observer.py
 **服务端**是运行 `vllm serve` 的地方。单机时可用两个终端，一个跑服务，一个跑压测。如果需要服务端静态配置，在服务端的 vLLM 环境安装下面这个包，随后按项目原有脚本启动服务。两端共用同一 Python 环境时，跳过重复安装。
 
 ```bash
-python -m pip install --no-index ./benchvision_dump-0.6.4+observer.4-py3-none-any.whl
+python -m pip install --no-index ./benchvision_dump-0.6.4+observer.5-py3-none-any.whl
 ```
 
 已运行的服务不会自动加载新装的插件。可以先看已有指标，在允许重启时再加载 BVD。服务端的 `/_perf_meta` 包含环境与配置，请仅向受信任的压测端开放。
 
-**回到压测端**，在解压目录执行下面的检查。同一容器使用 `127.0.0.1`。不同容器请改成压测端可达的服务地址，并同步修改第 4 节的指标地址。`BASE_URL` 末尾不加 `/v1`。
+**回到压测端**，在解压目录执行下面的检查。同一容器使用 `127.0.0.1`。不同容器请改成压测端可达的服务地址。`BASE_URL` 末尾不加 `/v1`。
 
 ```bash
 export BASE_URL=http://127.0.0.1:8000
@@ -57,12 +57,18 @@ curl -fsS "$BASE_URL/_perf_meta" | python -c 'import json,sys; m=json.load(sys.s
 ```
 
 - 健康检查应为 200。记下模型列表中的服务名，如 `qwen3-vl-32b`。
-- 指标应包含运行数、等待数和 KV Cache 使用率。记下 `engine="0"` 里的编号。空闲时数值为 0 很正常。
+- 指标应包含运行数、等待数和 KV Cache 使用率。插件会自动读取 `engine="0"` 里的编号。空闲时数值为 0 很正常。
 - `/_perf_meta` 返回 404 时，仍可尝试采集客户端结果和动态指标。服务端配置可能不完整，BVD 也可能跳过 JSON 归档。若服务需要鉴权，请沿用项目已有的认证方式。
 
-## 4. 开启本轮报告
+## 4. 默认自动发现，可直接跳到第 5 节
 
-先复制一份单实例配置。首次执行即可，后续保留自己修改过的文件。
+插件从原命令的 `--base-url` 或 `--host`、`--port` 取得地址。在可信的 P/D 服务中，路由或元数据接口需要提供实例角色和可访问的地址。每个实例的 `/metrics` 需要提供带 Engine 编号的运行数、等待数和 KV 使用率。路由成员不完整或指标无法读取时，插件会生成客户端报告，说明缺少哪些数据。
+
+旧版手动配置继续生效。若要切回自动发现，在压测终端执行 `unset BMV_OBSERVER_CONFIG`。如果之前专门指定了 P/D 实例地址，也可取消 `VLLM_PERF_PD_ENDPOINTS`。
+
+### 可选的手动配置
+
+需要自定义输出目录、采样间隔、独立指标地址或身份命令时，先复制一份单实例配置。
 
 ```bash
 cp -n examples/observer-single.json my-observer.json
@@ -87,7 +93,7 @@ python -m json.tool "$BMV_OBSERVER_CONFIG" > /dev/null && echo "配置 JSON 格�
 
 ## 5. 跑第一轮真实压测
 
-已有可用的 `vllm bench serve` 命令时，直接在第 4 节的终端运行即可。**不要再追加 `--observer` 或 `--observer-config`**，否则 BVD 会跳过自己的采集器。也无需执行 `vllm-bench-observer install`。
+已有可用的 `vllm bench serve` 命令时，直接在压测环境运行即可。**不要再追加 `--observer` 或 `--observer-config`**，否则 BVD 会跳过自己的采集器。也无需执行 `vllm-bench-observer install`。
 
 没有现成命令时，可用下面的短测。先把 `MODEL` 改成第 3 节查到的服务名，把 `TOKENIZER` 改为压测端实际能读取的模型或分词器目录。请在允许压测的测试服务上执行。
 
@@ -156,8 +162,8 @@ vllm bench serve --backend openai-chat --endpoint /v1/chat/completions \
 
 | 现象 | 优先检查 |
 | --- | --- |
-| 没有“采集中” | 在压测终端执行 `echo "$BMV_OBSERVER_CONFIG"` 和 `which python vllm`。检查 BVD 是否装在运行 vLLM 的环境、是否被 `BMV_DISABLE` 或 `bvd disable` 关闭 |
-| 提示“未启用”或预检失败 | 检查原版 Observer 0.3.5 和 Node 版本，再看本轮目录的 `collector.log`、`capture/preflight.json`。确认地址、Engine 编号和三项基础指标 |
+| 没有“采集中” | 在压测终端执行 `echo "$BMV_OBSERVER_ENABLE"` 和 `which python vllm`，确认报告开关没有设为 0。检查 BVD 是否装在运行 vLLM 的环境、是否被 `BMV_DISABLE` 或 `bvd disable` 关闭 |
+| 只有客户端报告或预检失败 | 检查原版 Observer 0.3.5 和 Node 版本，再看本轮目录的 `collector.log`、`capture/preflight.json`。确认地址、Engine 编号和三项基础指标 |
 | 压测成功但没有报告 | 看 `report-build.log` 和 `capture/capture-result.json`。检查目录可写、运行时间足够覆盖两次采样、是否有本轮结果文件。单个展示输入上限为 32 MiB |
 | 报告有图但静态参数少 | 核对服务端是否安装并加载 BVD，检查 `/_perf_meta`。若用了基础模板，进程身份未核验是预期行为 |
 | 昇腾启动报 `Failed to infer device type` | 若使用继承系统包的虚拟环境，在启动服务前确认 `VLLM_PLUGINS` 包含 `ascend`、原项目所需插件及 `benchvision_meta`。不要只保留 BVD 插件 |
@@ -174,7 +180,7 @@ tail -n 30 "$RUN_DIR/report-build.log"
 
 ## 8. 日常复用和进阶配置
 
-**下次运行**时，进入原目录，重新激活 Python 环境，执行 `export BMV_OBSERVER_CONFIG="$PWD/my-observer.json"` 后运行原压测命令。若引用了 `BASE_URL`、`MODEL`、`TOKENIZER`，也要在新终端重新设置。取消自动报告用 `unset BMV_OBSERVER_CONFIG`，这会保留 BVD 原有本地归档能力。
+**下次运行**时，激活安装插件的 Python 环境，直接运行原压测命令。若引用了 `BASE_URL`、`MODEL`、`TOKENIZER`，也要在新终端重新设置。关闭自动报告用 `export BMV_OBSERVER_ENABLE=0`，恢复用 `unset BMV_OBSERVER_ENABLE`，这会保留 BVD 原有本地归档能力。
 
 **同机核验进程身份。** 在 Linux 压测端能读取服务的 `/proc` 时，首次运行 `vllm-bench-observer assets ./observer-assets`，再用 `ps -eo pid,ppid,args | grep -E 'vllm serve|EngineCore'` 找到对应服务的 API 进程和 EngineCore 进程。确认二者属于同一实例。将 `requirements.identity.required` 改为 `true`，并在首个目标对象中添加下面的字段，注意相邻字段之间用逗号分隔。示例路径、PID 都要替换，重启服务后请重新核对。
 
@@ -185,4 +191,4 @@ tail -n 30 "$RUN_DIR/report-build.log"
 ]
 ```
 
-**P/D 分离部署。** 根目录的 `observer-config.json` 是双实例模板。先另存副本，按实际情况调整 P 和 D 的地址、Engine 列表与身份采集命令，再将 `BMV_OBSERVER_CONFIG` 指向副本。身份命令会执行，只使用可信配置。远程服务的进程信息要在服务所在主机读取。只有真实分离部署才用 P/D 专项图分析两侧差异。
+**手动指定 P/D 分离部署。** 路由无法返回成员地址或需要核验进程时，根目录的 `observer-config.json` 是双实例模板。先另存副本，按实际情况调整 P 和 D 的地址、Engine 列表与身份采集命令，再将 `BMV_OBSERVER_CONFIG` 指向副本。身份命令会执行，只使用可信配置。远程服务的进程信息要在服务所在主机读取。只有真实分离部署才用 P/D 专项图分析两侧差异。

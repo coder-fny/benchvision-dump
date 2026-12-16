@@ -1,18 +1,24 @@
 # benchvision-dump
 
-轻量级 vLLM benchmark 自动采集插件（`bvd`）。零第三方依赖，装上即生效：
+轻量级 vLLM benchmark 自动采集插件（`bvd`）。基础功能只依赖 Python 标准库。
 在客户端（跑 `vllm bench`）与服务端（跑 `vllm serve`）的 Python 进程启动时自动挂载，
 把性能指标、启动参数、运行环境与代码版本保存在本地 JSON 中，方便追溯两次压测之间的配置差异。
 
 - Python >= 3.9，纯 Python 包（`py3-none-any`）
-- 当前版本：[0.6.4+observer.4](docs/releases/0.6.4+observer.4.md)
+- 当前版本：[0.6.4+observer.5](docs/releases/0.6.4+observer.5.md)
 - 数据目录：默认 `~/.benchmark_vision`（`runs/`、`servers/`、`pending/`）
 
-## 可选的离线 HTML 报告
+## 自动生成离线 HTML 报告
 
 首次使用请看 [新手指南](docs/quickstart.md)。MoE 服务可查看 [EPLB 采集与判读](docs/eplb.md)。
 
-设置 `BMV_OBSERVER_CONFIG` 后，BVD 在 `vllm bench serve` 启动时调用 Observer 0.3.5，退出时将本轮静态配置、动态曲线和压测结果合并到一个本地 HTML。默认关闭。详见 [安装、配置和验证](OBSERVER.md)。
+正常运行 `vllm bench serve`，进程退出时有本轮有效结果就会在 `./benchmark-output/<运行 ID>/report/report.html` 生成报告。仅装 BVD 可生成客户端报告。要同时采集服务端曲线，请在有 Node.js 18+ 的压测环境安装随包的两个 wheel。
+
+```bash
+python -m pip install --no-index ./benchvision_dump-0.6.4+observer.5-py3-none-any.whl ./vllm_bench_observer-0.3.5-py3-none-any.whl
+```
+
+默认读取压测地址、路由成员和指标中的 Engine 编号。已有 `BMV_OBSERVER_CONFIG` 时沿用手动配置。设置 `BMV_OBSERVER_ENABLE=0` 可单独关闭 HTML，保留原有 JSON 归档流程。报告仅保存到本地。详见 [安装、配置和验证](OBSERVER.md)。
 
 ## 工作原理
 
@@ -89,7 +95,7 @@ python3 -m build                    # 推荐（需 pip install build）
 python3 setup.py bdist_wheel
 ```
 
-产物：`dist/benchvision_dump-0.6.4+observer.4-py3-none-any.whl`。
+产物：`dist/benchvision_dump-0.6.4+observer.5-py3-none-any.whl`。
 `setup.py` 里的自定义 `build_py` 负责把 `benchvision_dump_hook.pth` 放进 wheel 根目录，
 这是自动挂载生效的前提，不要删除。
 
