@@ -1,0 +1,58 @@
+observer-config.json
+  s_94679b693d25dc::t_5f25e088a2579b 16
+  s_94679b693d25dc::t_a2fae4224f9be1 1-15,17
+examples/smoke_observer.py
+  s_94679b693d25dc::t_02c8783c761946 1-41,43-57,59-82,84-98
+  s_94679b693d25dc::t_6bafd98ea5eac9 58
+  s_94679b693d25dc::t_78773c5c37a3c0 42,83
+benchvision_dump/offline.mjs
+  s_94679b693d25dc::t_78773c5c37a3c0 38,65
+  s_94679b693d25dc::t_5f25e088a2579b 50-64,66-73,102,107-115
+  s_94679b693d25dc::t_a2fae4224f9be1 1-37,39-49,74-101,103-106
+tests/test_observer.py
+  s_94679b693d25dc::t_78773c5c37a3c0 1-37
+.gitignore
+  s_94679b693d25dc::t_6fb90737b48e76 19-21
+benchvision_dump/panel.html
+  s_94679b693d25dc::t_a2fae4224f9be1 1-90
+README.md
+  s_94679b693d25dc::t_6fb90737b48e76 11-14
+benchvision_dump/observer.py
+  s_94679b693d25dc::t_a2fae4224f9be1 1-27,32-93,96-143,147-148,150,153-160
+  s_94679b693d25dc::t_78773c5c37a3c0 28-31,94-95,149
+  s_94679b693d25dc::t_5f25e088a2579b 144-146,151-152
+benchvision_dump/autohook.py
+  s_94679b693d25dc::t_78773c5c37a3c0 307,310,314,401-406
+  s_94679b693d25dc::t_a2fae4224f9be1 269-271,277-281,308-309,412-416
+setup.cfg
+  s_94679b693d25dc::t_65ea5477f1f20f 22
+  s_94679b693d25dc::t_a2fae4224f9be1 3,20-21
+MANIFEST.in
+  s_94679b693d25dc::t_6fb90737b48e76 3-5
+OBSERVER.md
+  s_94679b693d25dc::t_6fb90737b48e76 1-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "d35feeeb516c60ad19fef0f90d0c0d9152a64fb9",
+  "prompts": {},
+  "sessions": {
+    "s_94679b693d25dc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27cb9-fdb8-73a3-b59e-f2216321c33f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Levi-JQ <jinqiyuu@163.com>"
+    }
+  },
+  "trace_turns": {
+    "t_02c8783c761946": 5,
+    "t_5f25e088a2579b": 5,
+    "t_6bafd98ea5eac9": 5,
+    "t_6fb90737b48e76": 5,
+    "t_78773c5c37a3c0": 5,
+    "t_a2fae4224f9be1": 5
+  }
+}
