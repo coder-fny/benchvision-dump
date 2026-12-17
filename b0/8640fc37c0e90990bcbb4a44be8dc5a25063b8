@@ -1,0 +1,27 @@
+.github/workflows/release.yml
+  s_99fc3e31c2c2f2::t_bfc856af7a061d 21-25
+README.md
+  s_99fc3e31c2c2f2::t_7e51e68bd44926 25
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_33339535ff5cb2 138-151,167-169,341-342,492,495,662,665-669,1060
+docs/releases/0.6.5.md
+  s_99fc3e31c2c2f2::t_747b7490f17370 5,14
+tests/test_auto_report.py
+  s_99fc3e31c2c2f2::t_f06f593e243afc 36-37,42-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b08640fc37c0e90990bcbb4a44be8dc5a25063b8",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <43992549+coder-fny@users.noreply.github.com>"
+    }
+  }
+}

@@ -1,0 +1,79 @@
+README.md
+  s_99fc3e31c2c2f2::t_1d35b6fbc11cce 8-32,44,46,62-63,76-98,100-132,149-150,168,172
+benchvision_dump/auto_report.py
+  s_99fc3e31c2c2f2::t_237425b3768149 1-116
+benchvision_dump/autohook.py
+  s_99fc3e31c2c2f2::t_68a5c4d60c88e6 269-273,280-281,316-322,326-337,340-341,352-358,422-424,434-444
+benchvision_dump/capture/external.py
+  s_99fc3e31c2c2f2::t_4aee280c44b803 1-146
+benchvision_dump/capture/metric_events.py
+  s_99fc3e31c2c2f2::t_36bcb30b5ff9f7 1-103
+benchvision_dump/capture/metric_values.py
+  s_99fc3e31c2c2f2::t_e68e96c24bdef8 1-169
+benchvision_dump/capture/metrics_process.py
+  s_99fc3e31c2c2f2::t_7ebdab03306457 1,4-6,9-52,54-69,71-72,75-79,82-85,87-88,90-92,94-115
+benchvision_dump/capture/metrics_sampler.py
+  s_99fc3e31c2c2f2::t_b62ca550b398b1 1-343
+benchvision_dump/capture/pd_trial.py
+  s_99fc3e31c2c2f2::t_78748c32f1f4a6 1-126
+benchvision_dump/capture/recorder.py
+  s_99fc3e31c2c2f2::t_49a026271103c9 31-32,47-48,233-234
+benchvision_dump/capture/reproduction.py
+  s_99fc3e31c2c2f2::t_2544ef245cb3c9 1-269
+benchvision_dump/capture/serversession.py
+  s_99fc3e31c2c2f2::t_49861bce8bba2d 75,77
+benchvision_dump/cli.py
+  s_99fc3e31c2c2f2::t_173a4c85b9f9a3 17,50,60,85,87,231,235,241-249
+benchvision_dump/config.py
+  s_97659c1f5117ab::t_a11e179cad5458 63
+benchvision_dump/export.py
+  s_99fc3e31c2c2f2::t_c795657f0e91b2 1,4,12,26-32,40-41
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_587efc50109667 1-1083
+docs/releases/0.6.5.md
+  s_99fc3e31c2c2f2::t_89e6e926806040 1-20
+examples/host-only.json
+  s_99fc3e31c2c2f2::t_90e55b43f375e2 1-21
+examples/telemetry.json
+  s_99fc3e31c2c2f2::t_c03a05bca0c855 1-10
+setup.cfg
+  s_99fc3e31c2c2f2::t_0314e7f35a720e 3
+tests/test_auto_report.py
+  s_99fc3e31c2c2f2::t_7f5cdc8a409448 4,6-7,10,12-14,17-29,31-38,40-44,46-51,53-70
+tests/test_baseline.py
+  s_97659c1f5117ab::t_dfbc0cfbfe7257 10-11,40,44-48
+tests/test_metrics_sampler.py
+  s_99fc3e31c2c2f2::t_dfbd7be7292cde 1-91
+tests/test_pd_trial.py
+  s_99fc3e31c2c2f2::t_af17178a602a41 1-89
+tests/test_reproduction.py
+  s_99fc3e31c2c2f2::t_033160a99e7be9 1-131
+tests/test_smoke.py
+  s_97659c1f5117ab::t_227e97629bbc0d 19
+tests/test_telemetry.py
+  s_99fc3e31c2c2f2::t_580e02847e6b89 1-184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "43bef3a0f45e3180986373d7dd76a8f5e6860869",
+  "prompts": {},
+  "sessions": {
+    "s_97659c1f5117ab": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23a00-e401-7ca0-92ab-0889f90dd3c7",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "coder-fny <43992549+coder-fny@users.noreply.github.com>"
+    },
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <43992549+coder-fny@users.noreply.github.com>"
+    }
+  }
+}
