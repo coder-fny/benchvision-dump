@@ -2,7 +2,7 @@
 
 When a benchmark hits a PD router (load-balance proxy), the router knows
 which workers are prefill and which are decode. This module queries the
-router at bench exit time and returns the topology so the platform can
+router at benchmark start and exit and returns the topology so the platform can
 match captured sessions to their roles.
 
 Router API (vllm-ascend load_balance_proxy_server_example.py):
@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 
 _TIMEOUT = 3.0
 
@@ -27,6 +29,17 @@ def _normalize_host(host: str) -> str:
     if h in ("localhost", "127.0.0.1", "0.0.0.0", "::1", "::", ""):
         return "0.0.0.0"
     return h
+
+
+def instance_url(member, base):
+    """Resolve a worker address relative to its router, including wildcard binds."""
+    host = member.get("host_ip") or member.get("host") or ""
+    if host in ("0.0.0.0", "::", "localhost", "127.0.0.1", "::1"):
+        host = urlsplit(base).hostname
+    port = int(member.get("port") or 0)
+    if not host or not re.fullmatch(r'[\w.:-]+', host) or not 0 < port < 65536:
+        raise ValueError("实例地址不可用")
+    return f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"
 
 
 def _http_get_json(url: str, timeout: float, headers: dict | None = None):

@@ -1,0 +1,178 @@
+<div class="bv-heading">
+  <h1>{{HEADING}}</h1>
+  <button type="button" id="bv-copy-metrics" title="复制输入和输出指标，可直接粘贴到表格" hidden>
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+      <rect x="8" y="8" width="13" height="13" rx="2"></rect>
+      <path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"></path>
+    </svg>
+    <span role="status" aria-live="polite">复制全部指标</span>
+  </button>
+</div>
+<div id="bv-copy-manual" hidden>
+  <label for="bv-copy-text">浏览器未允许自动复制。请按 Ctrl+C 或 ⌘C 复制选中内容。</label>
+  <button type="button">关闭</button>
+  <textarea id="bv-copy-text" readonly rows="5" wrap="off"></textarea>
+</div>
+<script id="bv-copy-script">
+(() => {
+  const button = document.getElementById('bv-copy-metrics');
+  const label = button.querySelector('span');
+  const manual = document.getElementById('bv-copy-manual');
+  const field = document.getElementById('bv-copy-text');
+  const caption = label.textContent;
+  let timer;
+
+  const clean = text => text.replace(/\s+/g, ' ').trim();
+
+  function collect() {
+    const groups = new Map();
+    function add(group, name, value, unit = '', note = '') {
+      if (!groups.has(group)) groups.set(group, []);
+      groups.get(group).push({name, value, unit, note});
+    }
+    for (const card of document.querySelectorAll('.bv-overview .canonical-kpis > div')) {
+      const name = card.querySelector('span').textContent;
+      const raw = card.querySelector('strong').textContent;
+      const value = clean(raw);
+      const note = clean(card.querySelector('small').textContent)
+        .replace(/\b(P50|P90|P99) (?=\d)/g, '$1：')
+        .replace(/(随机种子|配置|范围) (?=\d)/g, '$1：');
+      if (card.closest('.bv-inputs')) {
+        if (name === '并行策略') {
+          add('部署配置', name, raw.split('\n').map(clean).join('\n'));
+        } else if (name === '部署形态') {
+          add('部署配置', name, value);
+        } else if (name.endsWith('（tokens）')) {
+          add('请求长度', name.replace('（tokens）', ''), value, 'tokens', note);
+        } else if (name === '输入输出比') {
+          add('请求长度', name, value);
+        } else if (name === '请求速率 RR') {
+          add('压测负载', name, value, value === 'Inf' ? '' : 'req/s', value === 'Inf' ? '不限速' : '');
+        } else {
+          add('压测负载', name, value, '', note.startsWith('随机种子') ? note : '');
+        }
+      } else if (name.endsWith(' · 平均/P50/P99')) {
+        add('请求延迟', name.split(' · ')[0], value.split(' / '), note.split(' · ')[0]);
+      } else if (name.includes('QPS') || name.includes('TPS')) {
+        add('吞吐量', name, value, note.split(' · ')[0]);
+      } else if (name.includes('命中率') || name.includes('接受长度')) {
+        add('缓存与推测解码', name, value, note.split(' · ')[0]);
+      } else {
+        add('执行结果', name, value, name === '压测时长' ? 's' : '');
+      }
+    }
+    for (const card of document.querySelectorAll('#bv-client-results article > div')) {
+      const name = card.firstChild.textContent;
+      const unit = name.match(/ \(([^)]*)\)$/);
+      add(name.includes('吞吐') ? '吞吐量' : '执行结果',
+          unit ? name.slice(0, unit.index) : name, clean(card.querySelector('b').textContent), unit?.[1]);
+    }
+    for (const row of document.querySelectorAll('#bv-client-latency tbody tr')) {
+      const [name, ...values] = Array.from(row.cells, c => clean(c.textContent));
+      add('请求延迟', name, values, name === '每输出 Token' ? 'ms/token' : 'ms');
+    }
+    return groups;
+  }
+
+  function format(groups) {
+    const title = clean(document.querySelector('.bv-heading h1').textContent);
+    const lines = [/^[=+@\-]/.test(title) ? 'BenchVision · ' + title : title];
+    const table = document.createElement('table');
+    table.style.cssText = 'border-collapse:collapse;font:14px/1.5 system-ui,sans-serif;color:#203044';
+    const width = document.getElementById('bv-client-latency') ? 6 : 5;
+    let count = 0;
+    function row(cells, bg, heading = false) {
+      const tr = table.insertRow();
+      for (const [text, span = 1] of cells) {
+        const td = tr.insertCell();
+        td.colSpan = span;
+        td.style.cssText = 'border:1px solid #d6e0e9;padding:6px 12px;white-space:pre-line;background:' +
+          bg + ';font-weight:' + (heading ? '600' : '400');
+        // Spreadsheet clients may interpret external labels as formulas.
+        td.textContent = /^[=+@'"−\-＝＋＠－]/.test(text) ? "'" + text : text;
+      }
+    }
+    row([[title, width]], '#deebfc', true);
+    for (const group of ['部署配置','压测负载','请求长度','执行结果','吞吐量','请求延迟','缓存与推测解码']) {
+      const items = groups.get(group);
+      if (!items) continue;
+      count += items.length;
+      const input = ['部署配置','压测负载','请求长度'].includes(group);
+      const section = (input ? '输入' : '输出') + ' · ' + group;
+      lines.push('', '【' + section + '】');
+      const latency = group === '请求延迟';
+      const headings = latency ? [[section, width]] : [[section], ['数值', width-3], ['单位'], ['说明']];
+      row(headings, input ? '#e9f2ff' : '#e4f5ef', true);
+      const stats = width === 6 ? ['平均','中位数','P90','P99'] : ['平均','P50','P99'];
+      if (latency) row([['指标'], ...stats.map(s => [s]), ['单位']], '#f0f4f8', true);
+      items.forEach(({name, value, unit, note}, index) => {
+        const bg = index % 2 ? '#f7f9fc' : '#ffffff';
+        if (latency) {
+          lines.push(name + '（' + unit + '）：' + value.map((v,i) => stats[i] + '：' + v).join('  ·  '));
+          row([[name + '：'], ...value.map(v => [v]), [unit]], bg);
+        } else {
+          const suffix = unit && value !== '—' ? (unit === '%' ? '' : ' ') + unit : '';
+          const prefix = value.includes('\n') ? '：\n  ' : '：';
+          lines.push(name + prefix + value.replaceAll('\n', '\n  ') + suffix + (note ? '  ·  ' + note : ''));
+          row([[name + '：'], [value, width-3], [unit], [note]], bg);
+        }
+      });
+    }
+    return {text: lines.join('\n'), html: table.outerHTML, count};
+  }
+
+  async function copyMetrics({text, html}) {
+    const clipboard = navigator.clipboard;
+    if (clipboard?.write && window.ClipboardItem) {
+      try {
+        await clipboard.write([new ClipboardItem({
+          'text/plain': new Blob([text], {type:'text/plain'}),
+          'text/html': new Blob([html], {type:'text/html'})
+        })]);
+        return;
+      } catch { /* Try plain text on browsers without HTML clipboard support. */ }
+    }
+    await clipboard.writeText(text);
+  }
+
+  function closeManual() {
+    manual.hidden = true;
+    field.value = '';
+    button.focus({preventScroll: true});
+  }
+
+  manual.querySelector('button').onclick = closeManual;
+  manual.onkeydown = e => { if (e.key === 'Escape') closeManual(); };
+  button.hidden = false;
+  button.onclick = async () => {
+    clearTimeout(timer);
+    label.textContent = caption;
+    manual.hidden = true;
+    const result = format(collect());
+    let copied = false;
+    try {
+      await copyMetrics(result);
+      copied = true;
+    } catch {
+      // Local files and embedded browsers may block the asynchronous clipboard API.
+      field.value = result.text;
+      manual.hidden = false;
+      field.focus({preventScroll: true});
+      field.select();
+      function onCopy(event) {
+        if (!event.clipboardData) return;
+        event.clipboardData.setData('text/plain', result.text);
+        event.clipboardData.setData('text/html', result.html);
+        event.preventDefault();
+      }
+      field.addEventListener('copy', onCopy);
+      try { copied = document.execCommand('copy'); } catch {}
+      finally { field.removeEventListener('copy', onCopy); }
+      if (!copied) return;
+      closeManual();
+    }
+    label.textContent = '已复制 ' + result.count + ' 项';
+    timer = setTimeout(() => { label.textContent = caption; }, 2000);
+  };
+})();
+</script>

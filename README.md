@@ -1,12 +1,25 @@
 # benchvision-dump
 
-轻量级 vLLM benchmark 自动采集插件（`bvd`）。零第三方依赖，装上即生效：
+轻量级 vLLM benchmark 自动采集插件（`bvd`）。基础功能只依赖 Python 标准库。
 在客户端（跑 `vllm bench`）与服务端（跑 `vllm serve`）的 Python 进程启动时自动挂载，
 把性能指标、启动参数、运行环境与代码版本保存在本地 JSON 中，方便追溯两次压测之间的配置差异。
 
-- Python >= 3.9，纯 Python 包（`py3-none-any`）
-- 当前版本：0.6.4
+- 支持 Python 3.9+，ARM64 和 x86_64 共用一个 wheel
+- 当前版本：[0.6.5](docs/releases/0.6.5.md)
 - 数据目录：默认 `~/.benchmark_vision`（`runs/`、`servers/`、`pending/`）
+
+## 自动生成离线 HTML 报告
+
+首次使用请看 [新手指南](docs/quickstart.md)。MoE 服务可查看 [EPLB 采集与判读](docs/eplb.md)。
+
+正常运行 `vllm bench serve`，进程退出时有本轮有效结果就会在 `./benchmark-output/<运行 ID>/report/report.html` 生成报告。采样、指标计算和 HTML 生成只依赖 Python 标准库。交互图表使用浏览器内置的 JavaScript，离线可用。无需安装 Node.js 或独立 Observer。
+
+```bash
+python -m pip install --no-index --find-links . --upgrade "benchvision-dump==0.6.5"
+python -m benchvision_dump.cli doctor
+```
+
+默认读取压测地址、路由成员和指标中的 Engine 编号。已有 `BMV_OBSERVER_CONFIG` 时沿用手动配置。设置 `BMV_OBSERVER_ENABLE=0` 可单独关闭 HTML，保留原有 JSON 归档流程。报告仅保存到本地。详见 [安装、配置和验证](OBSERVER.md)。
 
 ## 工作原理
 
@@ -77,13 +90,15 @@ bvd --version
 
 ## 从源码构建
 
+构建机需要 setuptools 和 wheel。静态采集、动态采集、离线报告模板随通用 wheel 一起打包。
+
 ```bash
 python3 -m build                    # 推荐（需 pip install build）
 # 或老环境直接：
 python3 setup.py bdist_wheel
 ```
 
-产物：`dist/benchvision_dump-0.6.4-py3-none-any.whl`。
+产物为 `dist/benchvision_dump-0.6.5-py3-none-any.whl`。
 `setup.py` 里的自定义 `build_py` 负责把 `benchvision_dump_hook.pth` 放进 wheel 根目录，
 这是自动挂载生效的前提，不要删除。
 
@@ -97,7 +112,13 @@ benchvision_dump/
   cli.py                      # bvd 命令
   config.py                   # 路径/配置解析（settings.json + BMV_* 环境变量）
   store_lite.py               # 本地 JSON 存储
-  capture/                    # 采集实现
+  observer.py                 # 压测前启动采样，结束后生成本地报告
+  discovery.py                # 识别服务地址、拓扑与 Engine
+  dynamic/                    # Python 采样器、进程核验、计数器与采集质量
+  report/                     # 指标计算、EPLB 数据整理和 HTML 生成
+    assets/                   # 图表脚本、模板与服务端指标目录
+  client_report.py            # 服务端指标不可用时的客户端报告
+  capture/                    # 原有归档与环境采集
     detector.py               # 进程识别
     recorder.py               # bench 结果落盘
     serversession.py          # 服务端会话
