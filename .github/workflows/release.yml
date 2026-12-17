@@ -18,4 +18,8 @@ jobs:
           test "$TAG" = "v$version"
           notes="docs/releases/$version.md"
           test -s "$notes"
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file "$notes"
+          else
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$notes"
+          fi

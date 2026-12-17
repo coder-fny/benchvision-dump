@@ -135,6 +135,20 @@ def parallel_strategy(node):
     return " × ".join(parts)
 
 
+def workload(data):
+    from .auto_report import summary
+    fields = summary(data)
+    concurrency, rate = fields["concurrency"], fields["rr"]
+    if rate is None:
+        rate_text = "未采集"
+    elif str(rate).lower() in ("inf", "+inf", "infinity", "+infinity"):
+        rate_text = "不限速 (inf)"
+    else:
+        rate_text = f"{rate} req/s"
+    return [("并发上限", str(concurrency) if concurrency is not None else "未采集"),
+            ("目标 Request Rate", rate_text)]
+
+
 def deployment(data):
     nodes = deployment_nodes(data)
     sim = data.get("simulation")
@@ -150,6 +164,9 @@ def deployment(data):
         else:
             value = " / ".join(strategies) or "未采集"
         items.append((title,value))
+    if not any(nodes.values()):
+        items = []
+    items.extend(workload(data))
     panel = '<div class="deployment">'+''.join(
         f'<div><small>{k}</small><strong>{escape(v)}</strong></div>' for k,v in items)+'</div>'
     return topology, panel
@@ -321,8 +338,8 @@ def replay(meta):
         ("加载方式","本机模拟 · 无推理" if meta.get("simulation") else values("--load-format")),
         ("精度",values("--dtype")), ("上下文上限",values("--max-model-len"))])
     h += block("压测负载", [
-        ("请求总数",opt["count"]),("并发上限",opt["concurrency"]),
-        ("请求速率",str(opt["rr"])+" req/s"),("输入长度",span("input")),("输出长度",span("output")),
+        ("请求总数",opt["count"]),*workload(meta),
+        ("输入长度",span("input")),("输出长度",span("output")),
         ("随机种子",opt.get("seed"))])
     service = []
     for node in nodes:
@@ -472,10 +489,10 @@ def render(args):
     topology, deployment_panel = deployment(data)
     latency=distribution([r["e2e_s"] for r in rows])
     h = STYLE+f'<header><div class="top"><div class="logo"><i></i>BenchVision　<small>Benchmark Report</small></div><span class="tag">{topology}　/　{host}</span></div></header><main>'
-    h += f'<div class="row hero"><div><div class="over">{date}　 /　 SINGLE RUN　 /　 {escape(data["run_id"].upper())}</div><h1>PD 分离 · {escape(opt["model"])} <span class="label">{label}</span></h1><p class="muted">{desc}　 ·　并发上限 {opt["concurrency"]}　 ·　RR = {opt["rr"]}</p></div><button id="csv" class="outline">↓　导出 {len(data["requests"]):,} 条请求</button></div>'
+    h += f'<div class="row hero"><div><div class="over">{date}　 /　 SINGLE RUN　 /　 {escape(data["run_id"].upper())}</div><h1>PD 分离 · {escape(opt["model"])} <span class="label">{label}</span></h1><p class="muted">{desc}</p></div><button id="csv" class="outline">↓　导出 {len(data["requests"]):,} 条请求</button></div>'
     h += deployment_panel
     h += '<div class="jump">'+''.join(f'<a href="#{key}">{label} ↓</a>' for key,label in [('tokens','请求与吞吐趋势'),('lengths','长度分布'),('loads','DP 负载均衡分析'),('kv','KV 直传'),('npu','NPU 采样'),('requests','逐请求明细'),('allmetrics','全部原始指标'),('replay','复现配置')])+'</div>'
-    kpis=[("吞吐 · QPS",fmt(n/seconds),f'目标 {opt["rr"]} 请求/s'),("成功请求",fmt(n),f'总用时 {seconds:.3f} s'),("输入 TPS",fmt(total("prompt")/seconds),fmt(total("prompt"))+" tokens"),("输出 TPS",fmt(total("output")/seconds),fmt(total("output"))+" tokens")]
+    kpis=[("吞吐 · QPS",fmt(n/seconds),"实测完成请求数 / 秒"),("成功请求",fmt(n),f'总用时 {seconds:.3f} s'),("输入 TPS",fmt(total("prompt")/seconds),fmt(total("prompt"))+" tokens"),("输出 TPS",fmt(total("output")/seconds),fmt(total("output"))+" tokens")]
     h += '<div class="grid">'+''.join(f'<article class="kpi">{label}<b>{v}</b><small>{sub}</small></article>' for label,v,sub in kpis)+'</div>'
     h += latency_cards(rows)
     h += '''<div class="cols"><section class="card" id="tokens">
@@ -642,10 +659,14 @@ def render(args):
 STYLE = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BenchVision · 单次压测 · PD</title>\n<style>\n*{box-sizing:border-box}body{margin:0;background:#f3f6f7;color:#172f39;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}header{background:#102e36;color:white}main,.top{max-width:1210px;margin:auto;padding:0 30px}.top,.row,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.top{height:66px;font-weight:600}.logo{font-size:19px;letter-spacing:-.6px}.logo i{background:#54ddbc;display:inline-block;width:6px;height:21px;transform:skew(-16deg);margin:0 20px 0 6px;box-shadow:9px 0 #83aaf9;vertical-align:-3px}.top small{color:#b9d0d4;font-weight:400}.tag{color:#a9f6d9;border:1px solid #416067;border-radius:22px;padding:4px 13px;font:12px monospace}h1{font-size:31px;margin:3px 0;letter-spacing:-1px}h2{font-size:18px;margin:0 0 4px}p{margin:3px 0}.muted,small{color:#637880;font-size:13px}.over{color:#057862;font-size:11px;letter-spacing:1.8px;font-weight:700}.hero{margin:30px 0 20px}nav{display:flex;gap:26px;border-bottom:1px solid #d6e0e3;margin-bottom:20px}button{cursor:pointer;border:0;background:none;color:#566d77;padding:7px 12px;font:inherit;border-radius:6px}nav button{padding:12px 0;border-radius:0;border-bottom:3px solid transparent}button.active{background:white;color:#087664;font-weight:600;box-shadow:0 1px 4px #193b4215}nav button.active{border-color:#09816d;background:none;box-shadow:none}.switch{display:inline-flex;background:#e9eff1;padding:3px;border-radius:9px;font-size:13px}button:hover{color:#006952;background:#e2f3ef}.card,.kpi{background:white;border:1px solid #dce5e8;border-radius:14px;padding:21px 23px;min-width:0}.card{margin:16px 0}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.kpi b{font-size:30px;display:block;letter-spacing:-1px;margin:4px 0}.kpi:first-child{background:#103d42;color:white;border-color:transparent}.kpi:first-child small{color:#abdbd4}.kpi:first-child b{color:#84efcc}.cols{display:grid;grid-template-columns:1.7fr 1fr;gap:16px}.cols>.card{margin-bottom:0}.legend{justify-content:flex-start;font-size:12px;margin:17px 0 3px;gap:18px}.dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:6px}.plot{width:100%;position:relative}svg{display:block;width:100%;overflow:visible}svg text{font:12px -apple-system,sans-serif;fill:#617781}.hint{background:#edf7f4;color:#176755;border-radius:8px;padding:10px 14px;margin-top:12px;font-size:13px}.bar{height:9px;background:#edf2f4;border-radius:6px;margin:8px 0 20px}.bar div{height:100%;border-radius:6px}.scroll{overflow:auto}table{border-collapse:collapse;text-align:right;white-space:nowrap;width:100%;font-size:13px}td,th{padding:11px 10px;border-bottom:1px solid #e6edef}th{font-weight:500;color:#687c84}td:first-child,th:first-child{text-align:left}tr.sel{background:#eff9f6}select{border:1px solid #d3e1e3;border-radius:7px;padding:7px;color:inherit;background:#fff;font:inherit}#tip{position:fixed;pointer-events:none;background:#102e36;color:white;padding:11px 14px;font-size:12px;border-radius:8px;box-shadow:0 4px 12px #122b3533;z-index:2}footer{margin:24px 0 40px;font-size:12px;color:#688087;overflow-wrap:anywhere}details{margin:12px 0}summary{cursor:pointer}code{overflow-wrap:anywhere}a{color:#087664}.outline{border:1px solid #d3dfe2;background:white;font-size:13px}strong{font-weight:650}.number{font-size:17px;font-weight:650}.cards8{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}.device{border:1px solid #dfe9eb;border-radius:10px;padding:14px}.device b{font-size:21px}.device .bar{margin-bottom:7px} @media(max-width:900px){.cols{display:block}.grid,.cards8{grid-template-columns:repeat(2,1fr)}.top,main{padding:0 15px}.card,.kpi{padding:15px}.top small{display:none}nav{gap:16px}h1{font-size:25px}.kpi b{font-size:24px}.plot{min-width:525px}}@media print{button,.switch,nav{display:none}.card,.kpi{break-inside:avoid}body{background:white}*{print-color-adjust:exact}}\n</style>\n<style>.hero{margin-bottom:16px}.spark{display:flex;align-items:center;gap:8px;font-size:12px}.label{background:#def3ed;color:#086c58;border-radius:6px;padding:4px 9px;font-size:12px}.kpi b{margin:2px 0 0}.kpi{padding:17px 21px}.em{color:#027761}.cols{grid-template-columns:1.6fr 1fr}.mini{display:flex;margin:16px 0;gap:4px;height:13px;border-radius:4px;overflow:hidden}.mini div{min-width:2px}.numb{font-size:22px;font-weight:650}.space{margin:18px 0 10px}td{font-family:ui-monospace,monospace}td:first-child{font-family:inherit}.sub{border-top:1px solid #e5ebef;margin-top:12px;padding-top:10px}.chip{background:#e9eff1;padding:3px 9px;border-radius:5px;color:#46616e}.plot svg{cursor:crosshair}.hist svg{min-width:300px}.hist{margin:13px 0 7px}.hist rect:hover{fill:#d69136}#plot{min-width:470px}.smallrow{padding:7px 0;border-bottom:1px solid #eef2f4}.smallrow:last-child{border:0}.smallrow span{color:#607782}#detail td{padding:7px 10px}#tip{max-width:240px}.kpi small{display:block;margin-top:3px} @media(max-width:650px){.hero{margin:16px 0}.top{height:55px}.kpi{padding:14px}.kpi b{font-size:22px}.kpi small{font-size:11px}.hero h1{font-size:22px}.switch{font-size:12px}button{padding:6px 9px}.cols{display:block}.over{font-size:10px}}@media print{.cols{display:block}.card{break-inside:avoid}.top{color:black}.kpi:first-child b{color:#00846b}}#browse td:nth-child(2){text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:220px;max-width:440px}#browse td{font-size:12px;vertical-align:top}#browse small{font-size:11px}html{scroll-behavior:smooth}.jump{display:flex;gap:18px;flex-wrap:wrap;margin:16px 0}.jump a{text-decoration:none;font-size:13px}</style><style>\n.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}\n.pair article{margin:0}.pair article:first-child{border-top:3px solid #008a73}.pair article:last-child{border-top:3px solid #617698}\nsection p{color:#637880;font-size:13px;margin-top:10px}.scroll{margin:10px 0}select,input{max-width:100%;margin:4px 0}input{border:1px solid #d3e1e3;border-radius:7px;padding:8px;font:inherit}\npre{background:#f4f8f9;overflow:auto;padding:15px;border-radius:9px;font-size:12px;max-height:450px}\nsummary{color:#087664}details{border-top:1px solid #e6edef;padding-top:12px}\n.bin{display:grid;grid-template-columns:105px 1fr 50px;gap:10px;align-items:center;font-size:13px;margin:9px 0;text-align:right}.bin i{height:8px;background:#008a73;border-radius:6px}.pair>:last-child .bin i{background:#617698}\n#scatter{display:block;cursor:crosshair;width:100%;height:270px;margin:18px 0}tr.mark{background:#def3ed}\n#details tr:first-child{color:#687c84}#prev,#next{border:1px solid #d3dfe2}#page{font-size:13px;color:#637880}\n#pick,#rawvalues{background:#edf7f4;padding:10px 14px;border-radius:8px;margin:12px 0;color:#176755}\n#chart svg,#histogram svg{height:235px}#chart svg text{font-size:12px}#histogram svg{cursor:crosshair}\n#chart,#servers,#rawplot,#hwplot{margin:12px 0;overflow:auto}#servers svg,#rawplot svg,#hwplot svg{min-width:735px}\n#chart svg{min-width:540px}#histogram rect:hover{fill:#d18428}.cols{margin-bottom:16px}h3{font-size:15px}\n.card{scroll-margin-top:15px}.switch{flex-wrap:wrap}.chip{font-size:12px}#series{display:none}\n@media(max-width:900px){.pair{grid-template-columns:1fr}.kpi{padding:14px;overflow-wrap:anywhere}.top .tag{font-size:10px}.grid{gap:9px}.kpi b{font-size:clamp(17px,5vw,24px)}.cols>.card{margin-bottom:14px}#chart svg,#histogram svg{height:auto}.bin{grid-template-columns:90px 1fr 42px}}\n</style>'
 STYLE += """<style>
 .deployment,.latency-cards{display:grid;gap:14px}
-.deployment{grid-template-columns:1fr 1.5fr 1.5fr;padding:14px 22px;background:#fff;border:1px solid #dce5e8;border-radius:12px}
+.deployment{grid-template-columns:1fr 1.25fr 1.25fr 1fr 1.35fr;padding:14px 22px;background:#fff;border:1px solid #dce5e8;border-radius:12px}
 .deployment div{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
 .deployment div+div{padding-left:20px;border-left:1px solid #dce5e8}
-.deployment div:nth-child(2) strong{color:#087664}.deployment div:last-child strong{color:#52698c}
+.deployment div:first-child:nth-last-child(2){grid-column:span 2}
+.deployment div:first-child:nth-last-child(2)+div{grid-column:span 3}
+.deployment div:nth-child(2):not(:last-child) strong{color:#087664}.deployment div:nth-child(3) strong{color:#52698c}
+.deployment div:nth-last-child(-n+2) strong{color:#103e42}
+@media(max-width:950px){.deployment div:first-child:nth-last-child(2),.deployment div:first-child:nth-last-child(2)+div{grid-column:auto}}
 .latency-cards{margin-top:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .latency-cards article{background:white;border:1px solid #dce5e8;border-radius:14px;padding:16px 22px}
 .latency-cards article>small{float:right}
@@ -1036,8 +1057,7 @@ def render_metrics(args, data, samples):
     h += '<h1>单次压测 · '+escape(str(fields.get("model") or title))+'</h1>'
     if data.get("client_only"):
         h += '<p>客户端结果 · 服务端身份或就绪状态未验证。</p>'
-    if any(deployment_nodes(data).values()):
-        h += deployment(data)[1]
+    h += deployment(data)[1]
     def throughput(name):
         rate = metrics.get(name+"_throughput")
         tokens = metrics.get("total_"+name+"_tokens")

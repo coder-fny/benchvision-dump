@@ -33,9 +33,19 @@ class AutoReport(unittest.TestCase):
         path=auto_report.publish(self.record)
         self.assertEqual(path.parent,config.home_dir()/'reports')
         self.assertIn('32.10',path.read_text())
+        self.assertIn('并发上限</small><strong>800</strong>',path.read_text())
+        self.assertIn('目标 Request Rate</small><strong>40 req/s</strong>',path.read_text())
         self.assertIn('40.131',path.read_text())
         self.assertEqual(path.stat().st_mode & 0o777,0o600)
         self.assertEqual(list(path.parent.iterdir()),[path])
+
+    def test_workload(self):
+        from benchvision_dump.pd_report import workload
+        self.assertEqual(workload({"client": {"concurrency": 800, "rr": 40}}),
+                         [("并发上限", "800"), ("目标 Request Rate", "40 req/s")])
+        self.assertEqual(workload({"argv": ["--max-concurrency=96", "--request-rate", "inf"]})[1][1],
+                         "不限速 (inf)")
+        self.assertEqual(workload({"metrics": {"request_throughput": 20}})[1][1], "未采集")
 
     def test_client_only(self):
         self.record['client_only']=True
