@@ -1,0 +1,78 @@
+import gzip
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+from benchvision_dump import pd_report, report_data
+
+
+def fixture(directory, mode):
+    roles = {"prefill_only": ["prefill"], "decode_only": ["decode"],
+             "pd_disaggregated": ["prefill", "decode"], "single": [None]}[mode]
+    targets, samples, instances = [], [], []
+    for i, role in enumerate(roles):
+        side = {"prefill": "P", "decode": "D", None: "single"}[role]
+        target = dict(target_id=side+str(i), role=side, kind="vllm")
+        targets.append(target)
+        instances.append(dict(role=role, launch_argv=["vllm", "serve", "demo", "-dp", "2"]))
+        for j in range(3):
+            samples.append(dict(target, timestamp_unix=100+j,
+                rates=dict(prompt_tps=20+j, qps=1, generation_tps=1),
+                engines={str(k): dict(completed=j*(1-k), prompt_tokens=j*20, num_requests_running=k)
+                         for k in range(2)},
+                samples=["vllm:test_total "+str(j)],
+                engine_rates={"0":dict(prompt_tps=20), "1":dict(prompt_tps=1)}))
+    data = dict(schema_version=3, id=mode, topology_mode=mode,
+                server=dict(instances=instances), config=dict(model_id="demo", max_concurrency=96, request_rate="inf"),
+                metrics=dict(completed=2, duration=2, input_lens=[20, 22], output_lens=[1, 1],
+                             ttfts=[.3, .6], latencies=[.4, .7], mean_tpot_ms=0),
+                metrics_timeseries=dict(path="metrics/"+mode+".jsonl.gz", targets=targets))
+    archive = directory/(mode+".zip")
+    output = archive.with_suffix(".html")
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("runs/"+mode+".json", json.dumps(data))
+        z.writestr("runs/metrics/"+mode+".jsonl.gz",
+                   gzip.compress("\n".join(map(json.dumps, samples)).encode()))
+    pd_report.render(SimpleNamespace(archive=archive, output=output))
+    return output
+
+
+class UnifiedReport(unittest.TestCase):
+    def test_all_modes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for mode, title in [("prefill_only","单 P"), ("decode_only","单 D"),
+                                ("pd_disaggregated","PD 分离"), ("single","普通部署")]:
+                with self.subTest(mode=mode):
+                    h = fixture(Path(tmp), mode).read_text()
+                    for value in ["<h1>"+title, "不适用", "不限速 (inf)", "DP 负载均衡分析",
+                                  "逐请求明细", "450.00", "请求与吞吐趋势", "复现配置"]:
+                        self.assertIn(value,h)
+                    payload = json.JSONDecoder().raw_decode(h.split("const payload=",1)[1])[0]
+                    self.assertEqual(len(payload[0]),2)
+                    self.assertFalse(payload[-1]["timed"])
+                    self.assertEqual(list(payload[1]),dict(prefill_only=["P"], decode_only=["D"],
+                                                          pd_disaggregated=["P","D"],single=["S"])[mode])
+
+    def test_no_fake_times(self):
+        rows = report_data.client_rows(dict(metrics=dict(completed=2, duration=3, ttfts=[1,2],
+             request_end_times=[100001,100002],output_lens=[1,3],tpots=[0,.1],latencies=[3])))
+        self.assertNotIn("end",rows[0])
+        self.assertNotIn("tpot_ms",rows[0])
+        self.assertNotIn("e2e_s",rows[0])
+        self.assertEqual(rows[1]["tpot_ms"],100)
+
+    def test_read_legacy_report(self):
+        from benchvision_dump.legacy_report import read_summary
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)/"legacy.html"
+            src.write_text('''<div class="logo">BenchVision</div>example</div>
+<summary>采集覆盖与开销</summary><pre>{}</pre>
+<summary>客户端原始结果</summary><pre>{"completed":2}</pre>
+<div class="recorded-command"><div class="row"><h3>prefill</h3></div><small>argv</small><pre>vllm serve test -dp 8</pre></div>
+<script>const $=id=>document.getElementById(id),duration=5,groups={"P0 / 前缀缓存命中率 %":[[5,90]]};throw 1</script>''')
+            data,samples=read_summary(src)
+            self.assertEqual(samples[0]["rates"]["local_hit_ratio"],.9)
+            self.assertEqual(data["server"]["instances"][0]["launch_argv"][-1],"8")

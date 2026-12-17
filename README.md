@@ -13,12 +13,12 @@
 在服务端和压测端的 Python 环境中分别安装 [v0.6.5](https://github.com/coder-fny/benchvision-dump/releases/tag/v0.6.5)，再启动服务并运行原有压测。已运行的服务需重启才能加载新版插件。
 
 ```bash
-python -m pip install --upgrade https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.5/benchvision_dump-0.6.5-py3-none-any.whl
+python -m pip install --upgrade --force-reinstall --no-cache-dir https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.5/benchvision_dump-0.6.5-py3-none-any.whl
 bvd --version
 bvd status
 ```
 
-每轮结束后，直接打开终端打印的 HTML 文件。完整 PD 报告支持以下分析。
+每轮结束后，直接打开终端打印的 HTML 文件。单 P、单 D、PD 分离和普通部署共用一套报告模板，按已采集的数据展示以下分析。
 
 | 视图 | 可查看的内容 |
 | --- | --- |
@@ -61,6 +61,7 @@ vllm bench serve --model ...    # 客户端
 ```bash
 bvd capture --help          # 查看外部压测采集选项
 bvd pd-report run.zip -o report.html  # 从单轮归档生成离线报告
+bvd pd-report old.html -o rebuilt.html  # 从 0.6.5 旧版汇总 HTML 恢复已保存的数据
 bvd export [run_id ...] -o runs.zip  # 导出本地记录和引用的环境基线
 bvd status                 # 查看归档目录和记录状态
 bvd list [-n 30]           # 列出本地运行记录
@@ -107,7 +108,7 @@ bvd pd-report run.zip -o report.html
 
 - 入口等待前台压测命令退出，保留其非零返回码。请使用全新的结果路径。启动前读取快照，独立低优先级进程每五秒读取一次两端 /metrics，退出后读取结果并压缩归档。采集与压测共用机器和服务，仍有开销。可按需加 --p-log、--d-log 和 --npu。--simulation 标记模拟环境。
 - --scripts 只读取参数里的 Python 和 shell 文件、同目录的直接字面量引用，以及 Linux 上可识别的父 shell 脚本。每个快照最多 8 个文件，每个最多 64 KiB。不执行脚本解析，不递归扫描目录。exec 已替换的入口可用 --include-script serve.sh 和 --include-script run-pd.sh 指定，标为手动提供。Linux 读取同用户进程的 /proc，macOS 用 KERN_PROCARGS2 读取参数和初始环境，并用 lsof 获取目录。没有访问权限时标记缺失。仅对可信命令开启脚本收集，敏感词过滤无法识别所有私密数据，分享前请检查 ZIP。
-- --result 可省略，此时仅归档启动快照与服务时序。支持含 completed、duration 的标准 vLLM JSON。若已有客户端输出包含 client、requests、seconds、start_unix 的 PD 记录（字段示例见 capture/pd_trial.py），可生成完整逐请求报告。结果文件上限 128 MiB。不在请求路径插桩，无法从聚合指标恢复自定义客户端未记录的单请求事件。报告只读导出 ZIP。
+- --result 可省略，此时仅归档启动快照与服务时序。支持含 completed、duration 的标准 vLLM JSON。若已有客户端输出包含 client、requests、seconds、start_unix 的 PD 记录（字段示例见 capture/pd_trial.py），可生成完整逐请求报告。结果文件上限 128 MiB。不在请求路径插桩，无法从聚合指标恢复自定义客户端未记录的单请求事件。重建时优先使用单轮导出 ZIP。旧版汇总 HTML 没有保存各 DP 的完整时序，无法由它推算 DP 不均衡率。
 
 
 ### 命令来源与边界
@@ -125,7 +126,7 @@ bvd pd-report run.zip -o report.html
 
 文件名按开始时间、模型、部署形态、并行策略、请求数 N、并发上限 C、目标 RR、实测 QPS 和运行 ID 后缀排列。相同并行策略只写一次，异构部署按 P 和 D 分开标注。模拟报告含 sim，缺失项省略。全部信息取自该轮记录。
 
-完整 PD 记录使用交互式报告。只有汇总结果时展示已保存的指标、延迟统计和可用时序。服务端元数据不足以通过归档校验时，生成标有“客户端结果”的本地 HTML，不将其混入已核验的运行记录。没有可读结果的标准压测或被强制终止的进程无法自动生成报告。
+标准 vLLM 和外部采集共用交互式报告。没有逐请求完成时间时，散点图使用原始数组序号，吞吐趋势只显示有时间依据的采样。每条请求只输出一个 token 时，TPOT 显示“不适用”。只有汇总结果时展示已保存的指标、延迟统计和可用时序。服务端元数据不足以通过归档校验时，生成标有“客户端结果”的本地 HTML，不将其混入已核验的运行记录。没有可读结果的标准压测或被强制终止的进程无法自动生成报告。
 
 趋势图中的前缀缓存命中率使用本地 prefix_cache_hits_total 与 prefix_cache_queries_total 的区间增量比，不含外部 KV 命中。投机接收率为接收草稿 token 数除以草稿 token 总数。投机接收长度按 vLLM 口径包含奖励 token，等于 1 加接收草稿 token 数除以草稿轮数。各 DP 分别做差，汇总时先合计分子、分母。分母为零、计数器缺失或重置时留空。
 

@@ -243,7 +243,7 @@ def build_parser():
     from .capture import external
     external.register(sub)
     from .pd_report import render
-    sp = sub.add_parser("pd-report", help="仅从单轮 BenchVision ZIP 生成离线 PD 报告")
+    sp = sub.add_parser("pd-report", help="从单轮 BenchVision ZIP 或旧版汇总 HTML 生成离线报告")
     sp.add_argument("archive")
     sp.add_argument("-o", "--output", required=True)
     sp.set_defaults(func=render)
