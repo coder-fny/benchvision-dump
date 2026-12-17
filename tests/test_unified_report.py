@@ -47,7 +47,7 @@ class UnifiedReport(unittest.TestCase):
                                 ("pd_disaggregated","PD 分离"), ("single","普通部署")]:
                 with self.subTest(mode=mode):
                     h = fixture(Path(tmp), mode).read_text()
-                    for value in ["<h1>"+title, "不适用", "不限速 (inf)", "DP 负载均衡分析",
+                    for value in ["<h1>"+title, "<b>-</b>", "不限速 (inf)", "DP 负载均衡分析",
                                   "逐请求明细", "450.00", "请求与吞吐趋势", "复现配置"]:
                         self.assertIn(value,h)
                     payload = json.JSONDecoder().raw_decode(h.split("const payload=",1)[1])[0]
