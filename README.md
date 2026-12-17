@@ -88,7 +88,7 @@ bvd pd-report demo-1p1d.zip -o demo.html
 export VLLM_PERF_PD_ENDPOINTS="http://prefill.example.org:8000,http://decode.example.org:8000"
 ```
 
-如果压测客户端是自定义脚本，可以用 [`bvd capture`](docs/guide.md#自定义压测脚本) 包裹原命令。服务端默认每 5 秒采样一次，采样窗口可能包含预热。端到端 QPS 以客户端结果为准，P、D 两端的完成速率不能相加。
+如果压测客户端是自定义脚本，可以用 [`bvd capture`](docs/guide.md#自定义压测脚本) 包裹原命令。`vllm bench serve` 自动采集默认每 1 秒采样一次，`bvd capture` 默认每 5 秒采样一次，采样窗口可能包含预热。端到端 QPS 以客户端结果为准，P、D 两端的完成速率不能相加。
 
 ## 保存与分享
 

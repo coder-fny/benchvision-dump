@@ -146,7 +146,7 @@ class Telemetry(unittest.TestCase):
             self.assertNotEqual(sampler.proc.pid, os.getpid())
             sampler.stop()
             info = sampler.finish("run")
-            self.assertEqual(info["interval_s"], 5)
+            self.assertEqual(info["interval_s"], 1)
             self.assertTrue((config.runs_dir()/info["path"]).is_file())
             self.assertFalse(sampler.root.exists())
 

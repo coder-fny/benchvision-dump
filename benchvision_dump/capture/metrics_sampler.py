@@ -302,7 +302,7 @@ def start(base_url, meta, *, discover_router=False, directory=None):
     targets = targets + opts.get("extra_targets", [])
     if not targets:
         return None
-    sampler = Sampler(targets, opts.get("interval_ms", 5000 if discover_router else 1000) / 1000,
+    sampler = Sampler(targets, opts.get("interval_ms", 1000) / 1000,
                       opts.get("duration_ms", 7200000) / 1000,
                       opts.get("timeout_ms", 800) / 1000, directory=directory)
     try:

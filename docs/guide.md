@@ -156,7 +156,7 @@ bvd capture \
 
 | 入口 | 默认间隔 | HTTP 超时 | 输出 |
 | --- | ---: | ---: | --- |
-| `vllm bench serve`、`benchmark_serving.py` 自动采样 | 5 秒 | 800 ms | 随通过校验的本轮记录归档 |
+| `vllm bench serve`、`benchmark_serving.py` 自动采样 | 1 秒 | 800 ms | 随通过校验的本轮记录归档 |
 | `bvd capture` | 5 秒 | 1,500 ms | 随外部采集记录归档 |
 | `python -m benchvision_dump.capture.metrics_sampler` | 1 秒 | 800 ms | 独立时序和摘要，不生成压测报告 |
 
