@@ -82,6 +82,49 @@ def table(headers, rows):
     return '<div class="scroll"><table>'+tr(headers,"th")+"".join(tr(r,"td") for r in rows)+"</table></div>"
 
 
+STAGE_METRICS = (
+    ("request_render_duration", "Render 预处理 ms"),
+    ("request_queue_time", "排队 ms"),
+    ("request_prefill_time", "预填充 ms"),
+    ("request_decode_time", "解码 ms"),
+    ("time_to_first_token", "首 token ms"),
+    ("e2e_request_latency", "端内 E2E ms"),
+)
+
+
+def stage_mean(series, metric):
+    """Weight per-target, engine and request-type means by observation count."""
+    prefix = "vllm:" + metric + "_seconds_"
+    seconds = count = 0
+    for key, sums in series.items():
+        target, _, label = key.partition(" / ")
+        if label.partition("{")[0] != prefix + "sum":
+            continue
+        counts = series.get(target + " / " + prefix + "count" + label[len(prefix + "sum"):], [])
+        if len(sums) < 2 or len(counts) < 2:
+            continue
+        if sums[0][0] != counts[0][0] or sums[-1][0] != counts[-1][0]:
+            continue
+        elapsed = sums[-1][1] - sums[0][1]
+        observations = counts[-1][1] - counts[0][1]
+        if elapsed >= 0 and observations > 0:
+            seconds += elapsed
+            count += observations
+    return seconds * 1000 / count if count else None
+
+
+def stage_section(raw):
+    rows = [[role] + [stage_mean(series, metric) for metric, _ in STAGE_METRICS]
+            for role, series in raw.items()]
+    h = '<section id="stages">' + role_heading("stages", "服务端各阶段平均耗时", "both")
+    h += table(["角色"] + [title for _, title in STAGE_METRICS],
+               [[value if value is not None else "-" for value in row] for row in rows])
+    h += ('<p>Render 为 API 服务端的请求预处理耗时，包括按需执行的模板处理、分词和输入构造。'
+          '各项按 Prometheus 直方图首尾增量加权平均，计时边界和样本数可能不同，不能直接相加。'
+          '没有有效观测时显示 -。</p></div></section>')
+    return h, any(value is not None for row in rows for value in row[1:])
+
+
 def role_heading(key, title, default="P", compare=True):
     options = [("P","P · Prefill"), ("D","D · Decode")]
     if compare:
@@ -617,31 +660,6 @@ def render(args):
     else:
         h+='<p>未采集到 READ 事件，计数器可用性见引擎表。</p>'
     h+='</section>'
-    h += '<section>'+role_heading("stages","服务端各阶段平均耗时","both")
-    def histogram_mean(g,metric):
-        def value(s,suffix):
-            numbers=[float(line.split()[-1]) for line in s["samples"] if line.split("{")[0]=="vllm:"+metric+"_seconds_"+suffix]
-            return sum(numbers) if numbers else None
-        if len(g)<2: return None
-        a,b,c,d=[value(sample,suffix) for suffix in ("sum","count") for sample in (g[0],g[-1])]
-        if None not in (a,b,c,d) and d>c and b>=a:
-            return 1000*(b-a)/(d-c)
-    stage=[]
-    for role in groups_by_role:
-        g=[s for s in samples if target_roles.get(s["target_id"])==role and len(groups_by_role[role])==1 and s.get("samples")]
-        stage.append([role]+[histogram_mean(g,k) for k in ["request_queue_time","request_prefill_time","request_decode_time","time_to_first_token","e2e_request_latency"]])
-    h+=table(["角色","排队 ms","预填充 ms","解码 ms","首 token ms","端内 E2E ms"],stage)
-    h+='<p>按各端 Prometheus 直方图首尾增量计算，两个节点的首 token 时间不能直接相加。</p></div></section>'
-    h += '<section id="npu"><h2>NPU 采样 · '+str(len(devices))+' 次</h2>'
-    hardware = {}
-    for sample in devices:
-        for gpu in sample["devices"]:
-            hardware.setdefault(gpu["index"],[]).append(gpu)
-    def peak(items,k):
-        return max((x[k] for x in items if x.get(k) is not None),default=None)
-    h+=table(["NPU","样本","峰值功耗 W","峰值利用率 %","峰值 HBM MiB"],[[idx,len(items),peak(items,"power_w"),peak(items,"utilization_pct"),peak(items,"hbm_used_mb")] for idx,items in sorted(hardware.items())])
-    h+='<select id="hw"><option value="power_w">功耗 W</option><option value="hbm_used_mb">HBM MiB</option><option value="utilization_pct">利用率 %</option></select><select id="card"></select><div id="hwplot"></div></section>'
-    h+='<section id="allmetrics">'+role_heading("raw","原始服务指标",compare=False)+'<p>选择节点和标签，查看各时刻的原始读数。计数器保留服务启动以来的累计值。</p><select id="side" hidden style="display:none"><option>P</option><option>D</option></select><input id="filter" placeholder="输入指标名称过滤"><select style="max-width:96%" id="key"></select><div id="rawplot"></div><div id="rawvalues"></div></div></section>'
     raw = {r:{} for r in groups_by_role}
     for item in samples:
         key=target_roles.get(item["target_id"])
@@ -654,6 +672,18 @@ def render(args):
                         raw[key].setdefault(item["target_id"]+" / "+label,[]).append([round(item["timestamp_unix"]-start,3),v])
                 except ValueError:
                     continue
+    stages_html, has_stages = stage_section(raw)
+    h += stages_html
+    h += '<section id="npu"><h2>NPU 采样 · '+str(len(devices))+' 次</h2>'
+    hardware = {}
+    for sample in devices:
+        for gpu in sample["devices"]:
+            hardware.setdefault(gpu["index"],[]).append(gpu)
+    def peak(items,k):
+        return max((x[k] for x in items if x.get(k) is not None),default=None)
+    h+=table(["NPU","样本","峰值功耗 W","峰值利用率 %","峰值 HBM MiB"],[[idx,len(items),peak(items,"power_w"),peak(items,"utilization_pct"),peak(items,"hbm_used_mb")] for idx,items in sorted(hardware.items())])
+    h+='<select id="hw"><option value="power_w">功耗 W</option><option value="hbm_used_mb">HBM MiB</option><option value="utilization_pct">利用率 %</option></select><select id="card"></select><div id="hwplot"></div></section>'
+    h+='<section id="allmetrics">'+role_heading("raw","原始服务指标",compare=False)+'<p>选择节点和标签，查看各时刻的原始读数。计数器保留服务启动以来的累计值。</p><select id="side" hidden style="display:none"><option>P</option><option>D</option></select><input id="filter" placeholder="输入指标名称过滤"><select style="max-width:96%" id="key"></select><div id="rawplot"></div><div id="rawvalues"></div></div></section>'
     h += '<section id="requests"><h2>逐请求明细</h2><select id="field"></select><div class="legend"><span><i class="dot" style="background:#008a73"></i>常规请求</span><span><i class="dot" style="background:#d18428"></i>超过 P95</span><span id="p95"></span></div><canvas id="scatter"></canvas><p id="pick">点击散点定位请求，横轴为完成时间。</p><button id="prev">上一页</button> <button id="next">下一页</button> <span id="page"></span><div id="details" class="scroll"></div></section>'
     h += '<section><h2>采集覆盖与开销</h2>'
     coverage=[]
@@ -730,7 +760,7 @@ def render(args):
     @media(max-width:540px){.roles button{font-size:12px;padding:7px 8px}}
     </style>""")
     h = h.replace('<section>', '<section class="card">').replace('<section id=', '<section class="card" id=')
-    context = dict(timed=timed,clientSeconds=seconds,stages=any(any(v is not None for v in r[1:]) for r in stage),
+    context = dict(timed=timed,clientSeconds=seconds,stages=has_stages,
                    transfers=bool(transfers or any(d.get("delta",{}).get("transfer_bytes") for d in info.get("summary",{}).values())))
     source_kind = "HTML" if data.get("recovered") else "ZIP"
     h+='<footer>BenchVision '+source_kind+' · SHA-256 '+digest+'</footer></main><script>const balance='+json.dumps(balance,allow_nan=False).replace("<","\\u003c")+";const payload="+json.dumps([records,points,duration,raw,[[s["timestamp_unix"]-start,s["devices"]] for s in devices],context],allow_nan=False).replace("<","\\u003c")+";"+JS+"</script>"

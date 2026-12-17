@@ -56,6 +56,21 @@ class UnifiedReport(unittest.TestCase):
                     self.assertEqual(list(payload[1]),dict(prefill_only=["P"], decode_only=["D"],
                                                           pd_disaggregated=["P","D"],single=["S"])[mode])
 
+    def test_render_duration(self):
+        series = {}
+        for target, kind, seconds, count in [("P0", "completion", 1, 2), ("P1", "chat", 2, 8)]:
+            for suffix, delta in [("sum", seconds), ("count", count)]:
+                key = target + " / vllm:request_render_duration_seconds_" + suffix
+                series[key + '{request_type="' + kind + '"}'] = [[0, 20], [5, 20 + delta]]
+        html, visible = pd_report.stage_section({"P": series, "D": {}})
+        self.assertTrue(visible)
+        self.assertIn("Render 预处理 ms", html)
+        self.assertIn("<td>P</td><td>300</td>", html)
+        self.assertIn("<td>D</td><td>-</td>", html)
+        for points in series.values():
+            points[-1][1] = 20
+        self.assertFalse(pd_report.stage_section({"P": series})[1])
+
     def test_no_fake_times(self):
         rows = report_data.client_rows(dict(metrics=dict(completed=2, duration=3, ttfts=[1,2],
              request_end_times=[100001,100002],output_lens=[1,3],tpots=[0,.1],latencies=[3])))
