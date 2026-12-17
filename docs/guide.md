@@ -52,6 +52,7 @@ bvd pd-report demo-1p1d.zip -o demo.html
 | [请求与吞吐趋势](https://coder-fny.github.io/benchvision-dump/demo.html#tokens) | 切换客户端、P、D、双端对比。查看未命中 TPS、前缀缓存命中率、KV 传输和 D 端投机接收率、接收长度 |
 | [DP 负载均衡分析](https://coder-fny.github.io/benchvision-dump/demo.html#loads) | 切换请求数、输入量和 KV 占用峰值，比较各 DP 的负载 |
 | [KV 传输观测](https://coder-fny.github.io/benchvision-dump/demo.html#kv) | 核对传输计数与 READ 事件，向下查看各阶段耗时、8 张模拟 NPU 和原始指标 |
+| [服务端各阶段平均耗时](https://coder-fny.github.io/benchvision-dump/demo.html#stages) | 对比 P、D 两端的 Render 预处理、排队、预填充和解码耗时 |
 | [逐请求明细](https://coder-fny.github.io/benchvision-dump/demo.html#requests) | 点击散点定位请求，切换延迟与长度，使用页首的导出按钮下载 CSV |
 | [复现配置](https://coder-fny.github.io/benchvision-dump/demo.html#replay) | 展开「启动与压测命令及环境变量」复制命令。展开「查看脚本快照」阅读脚本，或下载完整 ZIP |
 

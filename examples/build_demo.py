@@ -140,7 +140,10 @@ def sample_side(side, rows, samples):
                 first = r["p_s"] if side=="P" else r["ttft_s"]-r["p_s"]
                 queue = r["queue_s"] if side=="P" else .002
                 decode = 0 if side=="P" else r["e2e_s"]-r["ttft_s"]
-                stages[k].update(request_queue_time=queue, request_prefill_time=first-queue,
+                # Split the existing TTFT budget without changing the client timeline.
+                render = .002 + n*.000006 if side=="P" else .001 + n*.000002
+                stages[k].update(request_queue_time=queue, request_prefill_time=first-queue-render,
+                                 request_render_duration=render,
                                  request_decode_time=decode, time_to_first_token=first,
                                  e2e_request_latency=first+decode)
             if k==0 and t in (31,35):
@@ -158,6 +161,10 @@ def sample_side(side, rows, samples):
                          "time_to_first_token","e2e_request_latency"):
                 raw.append(f"vllm:{name}_seconds_sum{label} {stages[k][name]}")
                 raw.append(f'vllm:{name}_seconds_count{label} {c["completed"]}')
+        # API-server histograms are per request type, not per engine.
+        label = '{request_type="completion"}'
+        raw.append(f"vllm:request_render_duration_seconds_sum{label} {sum(s['request_render_duration'] for s in stages)}")
+        raw.append(f"vllm:request_render_duration_seconds_count{label} {sum(c['completed'] for c in counts)}")
         samples.append(dict(timestamp_unix=START+t,target_id=side,role=side,kind="vllm",samples=raw,
                             **series.update(raw,t,{"run_id":"demo-"+side})))
         if side=="D":
