@@ -1,0 +1,26 @@
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_827f644af300a0 596,764,936-974,984,1010-1016,1023,1029,1053,1061
+docs/guide.md
+  s_99fc3e31c2c2f2::t_673f2f945e640f 226-227
+tests/test_unified_report.py
+  s_99fc3e31c2c2f2::t_7ab9e0539951bb 32,56-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "4e28169a7415c2e15ce3023d7cf130dc5e3912b0",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_827f644af300a0": 209
+  }
+}
