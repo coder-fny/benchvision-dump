@@ -1,0 +1,25 @@
+README.md
+  s_99fc3e31c2c2f2::t_b43ad7908a005b 91
+benchvision_dump/capture/metrics_sampler.py
+  s_99fc3e31c2c2f2::t_2418ca8474e6b6 305
+docs/guide.md
+  s_99fc3e31c2c2f2::t_a8ec5f9fb52927 159
+tests/test_telemetry.py
+  s_99fc3e31c2c2f2::t_0fc57756e7628e 149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "90e322f5979ada440185eae270e7719d20597694",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}
