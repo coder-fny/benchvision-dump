@@ -1,0 +1,25 @@
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_70910d5f549f32 85-127,675-686,763
+tests/test_unified_report.py
+  s_99fc3e31c2c2f2::t_7252e724c695a4 59-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "da5e53419267a0e5ce7b2b8b74ebb5f63eeb9e6d",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_70910d5f549f32": 204,
+    "t_7252e724c695a4": 204
+  }
+}
