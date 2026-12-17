@@ -1,0 +1,146 @@
+[
+  {
+    "id": "preemption",
+    "title": "抢占与重计算",
+    "note": "抢占次数与重计算工作量分别记录。抢占不自动等于重计算 token 数；重计算需要目标版本的实际指标或请求事件，本表不虚构通用 vLLM 指标名。",
+    "metrics": [
+      [
+        "num_preemptions_total",
+        "累计抢占次数",
+        "counter",
+        "次"
+      ],
+      [
+        "request_num_preemptions",
+        "每请求抢占次数分布",
+        "histogram",
+        "次"
+      ]
+    ]
+  },
+  {
+    "id": "phases",
+    "title": "请求排队与执行耗时",
+    "note": "使用同一测试窗口直方图的 Δsum/Δcount 计算阶段均值。阶段可能包含等待和重叠，不能当作纯设备计算时间；不同阶段的 P99 不相加。",
+    "metrics": [
+      [
+        "request_queue_time_seconds",
+        "WAITING 阶段",
+        "histogram",
+        "秒"
+      ],
+      [
+        "request_inference_time_seconds",
+        "RUNNING 阶段",
+        "histogram",
+        "秒"
+      ]
+    ]
+  },
+  {
+    "id": "prefix",
+    "title": "本地Prefix Cache",
+    "note": "本地前缀缓存与external KV查询/命中不同。只统计同角色、同engine的前后计数差；命中比例=Δhits/Δqueries，零查询不记为0%命中。启用状态来自cache_config_info；快照增量仍需核进程连续性。",
+    "metrics": [
+      [
+        "prefix_cache_queries_total",
+        "本地缓存查询token",
+        "counter",
+        "token"
+      ],
+      [
+        "prefix_cache_hits_total",
+        "本地缓存命中token",
+        "counter",
+        "token"
+      ],
+      [
+        "prompt_tokens_cached_total",
+        "缓存来源prompt token",
+        "counter",
+        "token"
+      ]
+    ]
+  },
+  {
+    "id": "mooncake",
+    "title": "Mooncake KV 传输",
+    "note": "耗时和字节的样本数为传输事件，不是请求数。Δbytes_sum/窗口秒数为窗口平均传输字节速率；不是链路物理带宽。",
+    "metrics": [
+      [
+        "mooncake_xfer_time_seconds",
+        "KV 传输耗时分布",
+        "histogram",
+        "秒"
+      ],
+      [
+        "mooncake_bytes_transferred",
+        "每次传输字节分布",
+        "histogram",
+        "字节"
+      ],
+      [
+        "mooncake_num_failed_transfers_total",
+        "传输失败累计次数",
+        "counter",
+        "次"
+      ]
+    ]
+  },
+  {
+    "id": "spec",
+    "title": "推测解码专项",
+    "note": "仅展示 D 侧 draft/verify，按 engine、position 单独列出。接受比例=Δaccepted/Δdraft_tokens；平均每次 draft 接受 token=Δaccepted/Δdrafts，名称与公式明确，不混用可能包含目标 token 的 acceptance length。逐位置比例需核对该位置的实际提出次数，不能一律用总 drafts 作分母。",
+    "metrics": [
+      [
+        "spec_decode_num_drafts_total",
+        "draft / verify 轮数",
+        "counter",
+        "轮"
+      ],
+      [
+        "spec_decode_num_draft_tokens_total",
+        "提出的 draft token",
+        "counter",
+        "token"
+      ],
+      [
+        "spec_decode_num_accepted_tokens_total",
+        "接受的 draft token",
+        "counter",
+        "token"
+      ],
+      [
+        "spec_decode_num_accepted_tokens_per_pos_total",
+        "逐位置接受 token",
+        "counter",
+        "token"
+      ]
+    ]
+  },
+  {
+    "id": "estimates",
+    "title": "估算 FLOPs 与内存读写",
+    "note": "保留原始每卡估算口径，不当成 NPU 实测利用率。ΔFLOPs/窗口秒数/10¹² 为估算 TFLOP/s；MFU 还需要同精度、同计数约定的设备峰值。engine 维度的 per_gpu 指标不能盲目对 TP 卡数求和。",
+    "metrics": [
+      [
+        "estimated_flops_per_gpu_total",
+        "每卡估算 FLOPs",
+        "counter",
+        "FLOP"
+      ],
+      [
+        "estimated_read_bytes_per_gpu_total",
+        "每卡估算内存读取量",
+        "counter",
+        "字节"
+      ],
+      [
+        "estimated_write_bytes_per_gpu_total",
+        "每卡估算内存写入量",
+        "counter",
+        "字节"
+      ]
+    ]
+  }
+]

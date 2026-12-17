@@ -11,7 +11,7 @@ class TestObserver(unittest.TestCase):
     def test_only_read_exact_fresh_result(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            a, b = (Session(folder, {"output_dir": tmp}, key) for key in ("a", "b"))
+            a, b = (Session({"output_dir": tmp}, key) for key in ("a", "b"))
             a.path, b.path = folder/"a.json", folder/"b.json"
             a.path.write_text('{"request_throughput":1}')
             a.previous = a.signature()
@@ -22,9 +22,9 @@ class TestObserver(unittest.TestCase):
             self.assertEqual(a.result()[1]["request_throughput"], 333)
             self.assertEqual(b.result()[1]["request_throughput"], 2)
 
-    def test_missing_dependency_still_renders_safe_client_result(self):
+    def test_missing_metrics_still_renders_safe_client_result(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {}, clear=True), \
-                patch.dict("sys.modules", {"vllm_bench_observer": None}):
+                patch("benchvision_dump.discovery.discover", side_effect=ValueError("无可用指标")):
             here = os.getcwd()
             self.addCleanup(os.chdir, here)
             os.chdir(tmp)
@@ -44,7 +44,7 @@ class TestObserver(unittest.TestCase):
 
     def test_renderer_failure_falls_back_without_server_data(self):
         with tempfile.TemporaryDirectory() as tmp:
-            session = Session(None, {"output_dir": tmp}, "run")
+            session = Session({"output_dir": tmp}, "run")
             session.root.mkdir()
             with patch.object(session, "render_full", side_effect=RuntimeError("private detail")):
                 session.render({"id": "run", "status": "ok"}, {"request_throughput": 1.2}, True)

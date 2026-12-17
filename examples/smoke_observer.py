@@ -1,4 +1,4 @@
-"""Run with both wheels installed. No vLLM, GPU, or external network needed."""
+"""Run with BenchVision installed. No vLLM, GPU, or external network needed."""
 import json
 import os
 from pathlib import Path
@@ -105,7 +105,7 @@ data=dict(model_id='Demo-32B',duration=2.2,num_prompts=3,completed=3,failed=0,
     assert all(len(p['layers'])==4 and p['current_max']>p['update_max'] for p in metric['points'])
     assert 'id="bv-summary"' not in html and 'id="eplb"' in html
     assert html.index('服务端专项指标') < html.index('专家负载均衡度') < html.index('id="server-estimates"')
-    # Exercise the actual 0.3.5 renderer, not just the bundled helper definitions.
+    # Check the browser hooks in the final offline HTML.
     assert html.count('class="capture-box"') == 2
     for hook in ('bvDisplay.titlebar(', 'bvDisplay.axis(', 'bvDisplay.snapshotTick(',
                  'bvDisplay.group(', 'bvDisplay.stamp(', 'bvDisplay.duration('):

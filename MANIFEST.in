@@ -6,3 +6,4 @@ include examples/smoke_observer.py
 include docs/quickstart.md docs/eplb.md
 recursive-include docs/releases *.md
 recursive-include examples *.json
+include benchvision_dump/report-layout.mjs

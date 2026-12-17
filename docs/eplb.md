@@ -1,14 +1,13 @@
 # BenchVision · EPLB 专家负载均衡度
 
-使用 Python 3.10+、Node.js 18+ 和随包的两个 wheel。在压测环境进入解压目录，首次安装或从旧版升级后重新运行压测。服务端已有可用的 BVD 元数据接口时，采集端升级无需重启服务。
+在压测环境进入通用 wheel 所在目录，使用 Python 3.9+。安装或升级后重新运行压测。服务端已有可用的 BVD 元数据接口时，采集端升级无需重启服务。
 
 ```bash
-python -m pip install --no-index ./benchvision_dump-0.6.4+observer.5-py3-none-any.whl ./vllm_bench_observer-0.3.5-py3-none-any.whl
-vllm-bench-observer doctor
-python examples/smoke_observer.py
+python -m pip install --no-index --find-links . --upgrade "benchvision-dump==0.6.5"
+python -m benchvision_dump.cli doctor
 ```
 
-自检生成 sample.html，包含模拟的 P 端日志和 D 端指标。真实压测用下列两种来源之一，也可以同时使用。报告按来源分开，不重复求平均。
+在仓库根目录运行 `python examples/smoke_observer.py` 可生成 sample.html，包含模拟的 P 端日志和 D 端指标。真实压测用下列两种来源之一，也可以同时使用。报告按来源分开，不重复求平均。
 
 ## 方式 A　服务已暴露 Prometheus 指标
 
@@ -18,7 +17,7 @@ python examples/smoke_observer.py
 curl -fsS http://127.0.0.1:8000/metrics | grep 'eplb:expert_hotness:'
 ```
 
-只要 Observer 配置的目标在同一 /metrics 下返回下列 Gauge，就随常规指标一起采集，无需额外请求。端口必须同时满足 Observer 对 Running、Waiting、KV Cache 的预检要求。Ascend 的 ms-service-metric 导出端口不一定等于 vLLM 端口。此版本不会自动发现单独的指标端口。
+只要 采集器配置的目标在同一 /metrics 下返回下列 Gauge，就随常规指标一起采集，无需额外请求。端口必须同时满足 采集器对 Running、Waiting、KV Cache 的预检要求。Ascend 的 ms-service-metric 导出端口不一定等于 vLLM 端口。此版本不会自动发现单独的指标端口。
 
 - current_mean、current_max 分别是当前逐层峰均比的均值与最大值。
 - update_mean、update_max 为同一热度在新部署方案下的估算。不能据此认定调整生效。

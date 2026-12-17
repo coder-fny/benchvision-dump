@@ -1,0 +1,52 @@
+<figure class="metric-plot" id="mooncake-worker-logs" data-snapshot-chart="true"><figcaption>KV Cache 传输耗时（D 侧拉取）</figcaption><p>{{STATS}}</p><p class="text-small text-muted">每个点取自 D 侧 Mooncake worker 的一条成功 READ 日志，计时范围为本次 KV 拉取调用。</p><div class="viz-controls"><label class="form-label">指标<select class="form-select" data-worker-metric><option value="duration">KV Cache 传输耗时（ms）</option><option value="bytes">逻辑字节（MB）</option></select></label></div><div class="viz-row engine-chart-legend" data-worker-legend></div><div data-worker-plot></div></figure><script>(function drawWorkerTransfers(rows) {
+  const root = document.getElementById('mooncake-worker-logs');
+  if (!root) return;
+  const ids = [...new Set(rows.map(e => e.dp))].sort((a, b) => a - b);
+  const selected = new Set(ids), legend = root.querySelector('[data-worker-legend]');
+  const metric = root.querySelector('[data-worker-metric]'), plot = root.querySelector('[data-worker-plot]');
+  const buttons = [];
+  for (const [label, all] of [['全选', true], ['取消全选', false]]) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = label;
+    b.onclick = () => { selected.clear(); if (all) ids.forEach(id => selected.add(id)); draw(); };
+    legend.appendChild(b);
+  }
+  for (const id of ids) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = 'D / DP' + id;
+    b.onclick = () => { if (selected.has(id)) selected.delete(id); else selected.add(id); draw(); };
+    buttons.push([id, b]); legend.appendChild(b);
+  }
+  function draw() {
+    for (const [id, b] of buttons) b.setAttribute('aria-pressed', String(selected.has(id)));
+    const key = metric.value, ns = 'http://www.w3.org/2000/svg', w = Math.max(320, plot.clientWidth);
+    const L = 58, R = w - 18, T = 28, B = 260;
+    const value = e => key === 'bytes' ? e.bytes / 1e6 : e.duration;
+    const max = Math.max(1, ...rows.map(value)), x = i => L + i / Math.max(1, rows.length - 1) * (R - L);
+    const y = v => B - v / max * (B - T);
+    const node = (name, attrs, text) => { const n = document.createElementNS(ns, name);
+      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+      if (text !== undefined) n.textContent = text; return n; };
+    const svg = node('svg', { width: '100%', height: 310, role: 'img', 'aria-label': key === 'bytes' ? 'KV Cache 传输量（MB）' : 'KV Cache 传输耗时（ms）' });
+    svg.appendChild(node('text', { x: L, y: 15, fill: 'currentColor', 'font-size': 12 }, key === 'bytes' ? '传输量（MB）' : '传输耗时（ms）'));
+    for (let i = 0; i <= 4; i++) {
+      const v = max * i / 4;
+      svg.appendChild(node('line', { x1: L, x2: R, y1: y(v), y2: y(v), stroke: 'var(--border)' }));
+      svg.appendChild(node('text', { x: L - 6, y: y(v) + 4, 'text-anchor': 'end', fill: 'currentColor', 'font-size': 11 }, v.toFixed(1)));
+      const at = (rows.length - 1) * i / 4;
+      svg.appendChild(node('text', { x: x(at), y: 282, 'text-anchor': i === 4 ? 'end' : 'start', fill: 'currentColor', 'font-size': 11 }, String(Math.round(at + 1))));
+    }
+    for (const id of ids) {
+      if (!selected.has(id)) continue;
+      const points = rows.flatMap((e, i) => e.dp === id ? [x(i) + ',' + y(value(e))] : []);
+      svg.appendChild(node('polyline', { points: points.join(' '), fill: 'none', stroke: 'hsl(28,80%,' + (30 + (id % 5) * 10) + '%)', 'stroke-width': 1.5, 'data-worker-series': id }));
+    }
+    rows.forEach((e, i) => { if (!selected.has(e.dp)) return;
+      const dot = node('circle', { cx: x(i), cy: y(value(e)), r: 2, fill: 'var(--orange)' });
+      dot.appendChild(node('title', {}, 'DP' + e.dp + ' · ' + e.time + ' · ' + value(e).toFixed(3) + (key === 'bytes' ? ' MB' : ' ms')));
+      svg.appendChild(dot);
+    });
+    svg.appendChild(node('text', { x: (L + R) / 2, y: 306, 'text-anchor': 'middle', fill: 'currentColor', 'font-size': 12 }, '日志事件序号（非时间）'));
+    plot.replaceChildren(svg);
+  }
+  metric.onchange = draw;
+  draw();
+})({{EVENTS}});</script>

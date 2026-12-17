@@ -268,6 +268,13 @@ def build_parser():
     p.add_argument("--version", action="version", version=f"bvd {__version__}")
     sub = p.add_subparsers(dest="command")
 
+    from . import report_runtime
+    sp = sub.add_parser("doctor", help="检查离线报告采集与渲染环境")
+    sp.set_defaults(func=report_runtime.doctor)
+    sp = sub.add_parser("observer-assets", help="导出可选的手动配置工具")
+    sp.add_argument("directory", help="新建的目标目录")
+    sp.set_defaults(func=report_runtime.export_assets)
+
     sp = sub.add_parser("status", help="采集/上传状态")
     sp.set_defaults(func=cmd_status)
 

@@ -1,10 +1,9 @@
-"""Local HTML reports for vllm bench serve, with optional Observer 0.3.5 telemetry."""
+"""Local HTML reports for vllm bench serve, with optional Python metrics collection."""
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import time
@@ -52,7 +51,7 @@ def start(argv, run_id, meta=None, router=None):
             _log(f"无法读取 BMV_OBSERVER_CONFIG，使用客户端报告。{exc}")
             config_error = True
     try:
-        session = Session(None, settings, run_id)
+        session = Session(settings, run_id)
         session.root.mkdir(mode=0o700, parents=True, exist_ok=False)
         session.prepare_result(argv)
     except Exception as exc:
@@ -62,39 +61,27 @@ def start(argv, run_id, meta=None, router=None):
         session.reason = "无法读取 BMV_OBSERVER_CONFIG，请检查文件路径和 JSON 格式"
         return session
     try:
-        from importlib.metadata import version
-        import vllm_bench_observer
-
-        if version("vllm-bench-observer") != "0.3.5":
-            raise ValueError("需要原版 vllm-bench-observer==0.3.5")
-        session.resources = Path(vllm_bench_observer.__file__).parent / "resources"
-        if not shutil.which(session.node):
-            raise ValueError("未找到 Node.js，请安装 Node.js 18 或更高版本")
         if not manual:
             from .discovery import discover
             settings.update(discover(detector.bench_target(argv)["base_url"], meta, router))
             _log("自动识别 " + settings["discovery"])
         session.begin(argv)
     except Exception as exc:
-        if isinstance(exc, ImportError):
-            session.reason = "未安装 vllm-bench-observer 0.3.5"
-        elif isinstance(exc, ValueError) and not manual:
+        if isinstance(exc, ValueError):
             session.reason = str(exc)
         else:
             session.reason = "服务端采集预检失败，请检查 collector.log 和采集配置"
         session.stop()
-        detail = "" if isinstance(exc, ImportError) or str(exc) == session.reason else f"（{exc}）"
+        detail = "" if str(exc) == session.reason else f"（{exc}）"
         _log(f"使用客户端报告。{session.reason}{detail}")
     return session
 
 
 class Session:
-    def __init__(self, resources, settings, run_id):
+    def __init__(self, settings, run_id):
         self.pid = os.getpid()
-        self.resources = resources
         self.settings = settings
         self.run_id = run_id
-        self.node = settings.get("node", "node")
         self.root = Path(settings["output_dir"]).expanduser().resolve() / run_id
         self.capture = self.root / "capture"
         self.process = None
@@ -108,10 +95,9 @@ class Session:
             raise ValueError("采样间隔或采集时长无效")
         source = self.root / "collector-input.json"
         _write(source, config)
-        cli = self.resources / "skill/scripts/capture-kit/capture-cli.mjs"
         with (self.root / "collector.log").open("wb") as log:
             self.process = subprocess.Popen(
-                [self.node, str(cli.resolve()), "collect", str(source), str(self.capture), "--execute"],
+                [sys.executable, "-m", "benchvision_dump.dynamic.collector", str(source), str(self.pid)],
                 stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         deadline = time.monotonic() + self.settings.get("ready_timeout_seconds", 8 if "discovery" in self.settings else 60)
         while not (self.capture / "SESSION_READY.json").exists():
@@ -217,7 +203,13 @@ class Session:
             "instances": [{k: m[k] for k in keep if k in m}
                           for m in server.get("instances") or [server]],
         })
-        with (self.root / "report-build.log").open("wb") as log:
-            for script in (self.resources / "normalize-report.mjs", Path(__file__).with_name("offline.mjs")):
-                subprocess.run([self.node, str(script), str(self.root)], check=True,
-                               stdout=log, stderr=subprocess.STDOUT, timeout=180)
+        from .report.generator import render
+        import traceback
+        with (self.root / "report-build.log").open("w", encoding="utf-8") as log:
+            try:
+                if self.process is None or self.process.returncode != 0:
+                    raise RuntimeError("采集进程异常退出，请检查 collector.log")
+                render(self.root)
+            except Exception:
+                traceback.print_exc(file=log)
+                raise

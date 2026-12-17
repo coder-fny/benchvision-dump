@@ -1,0 +1,117 @@
+{
+  "template_only": true,
+  "run_id": "EXAMPLE_REPLACE_AND_FREEZE",
+  "scenario_kind": "real_pd",
+  "interval_ms": 1000,
+  "timeout_ms": 1000,
+  "duration_ms": 7200000,
+  "first_sample_timeout_ms": 10000,
+  "stop_file": "STOP",
+  "requirements": {
+    "identity": {
+      "required": true
+    },
+    "acceptance": "natural",
+    "prefix_cache": {
+      "required": true,
+      "roles": [
+        "P"
+      ]
+    },
+    "external_kv": {
+      "required": true
+    },
+    "preemption": {
+      "required": true
+    },
+    "spec_decode": {
+      "required": true
+    },
+    "mfu": {
+      "required": true,
+      "roles": [
+        "P",
+        "D"
+      ]
+    },
+    "mooncake": {
+      "required": true,
+      "roles": [
+        "D"
+      ],
+      "mode": "auto",
+      "transfer_expected": true,
+      "logs": [
+        {
+          "id": "decode_workers_hostA",
+          "path": "/REPLACE/shared/decode-workers.log",
+          "engine_map": {
+            "0": "D0"
+          },
+          "year": null,
+          "utc_offset_minutes": null
+        }
+      ]
+    },
+    "pd_supply": {
+      "required": true,
+      "success_finish_reasons": [
+        "stop",
+        "length"
+      ],
+      "window_seconds": 10
+    }
+  },
+  "targets": [
+    {
+      "target_id": "P0",
+      "role": "P",
+      "instance_id": "P0",
+      "engine_ids": [
+        "0"
+      ],
+      "url": "http://127.0.0.1:8000/metrics",
+      "identity_command": [
+        "python3",
+        "/REPLACE/capture-kit/capture/capture_identity.py",
+        "--container",
+        "REPLACE_P_CID",
+        "--vllm-source",
+        "/vllm-workspace/vllm/vllm"
+      ]
+    },
+    {
+      "target_id": "D0",
+      "role": "D",
+      "instance_id": "D0",
+      "engine_ids": [
+        "0"
+      ],
+      "url": "http://127.0.0.1:8001/metrics",
+      "identity_command": [
+        "python3",
+        "/REPLACE/capture-kit/capture/capture_identity.py",
+        "--container",
+        "REPLACE_D_CID",
+        "--vllm-source",
+        "/vllm-workspace/vllm/vllm",
+        "--mooncake-root",
+        "/vllm-workspace/vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_p2p/mooncake"
+      ]
+    }
+  ],
+  "vllm_logs": [
+    {
+      "id": "prefill_service",
+      "target_id": "P0",
+      "path": "/REPLACE/shared/p-service.log",
+      "startup_bytes": 65536
+    },
+    {
+      "id": "decode_service",
+      "target_id": "D0",
+      "path": "/REPLACE/shared/d-service.log",
+      "startup_bytes": 65536
+    }
+  ]
+}
