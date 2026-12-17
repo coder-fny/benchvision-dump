@@ -8,7 +8,7 @@
 ![Python](https://img.shields.io/badge/Python-3.9%2B-42658A)
 ![Dependencies](https://img.shields.io/badge/runtime_dependencies-0-374B58)
 
-[快速开始](#快速开始) · [试用示例](#试用示例) · [使用指南](docs/guide.md) · [更新说明](docs/releases/0.6.5.md)
+**[在线体验交互报告](https://coder-fny.github.io/benchvision-dump/demo.html)** · [快速开始](#快速开始) · [本地生成](#试用示例) · [使用指南](docs/guide.md) · [更新说明](docs/releases/0.6.5.md)
 
 </div>
 
@@ -16,7 +16,7 @@
 
 BenchVision（`bvd`）自动记录 vLLM 压测结果、服务指标、启动命令和运行环境。沿用现有的 `vllm bench serve` 命令，压测结束后用浏览器打开一个 HTML 文件即可分析。支持普通部署、单 P、单 D 和 PD 分离。
 
-[![BenchVision 报告预览，1P1D 双端对比显示第 33 秒 Prefill 排队 52 个请求，Decode 排队 6 个请求](docs/assets/overview.png)](#试用示例)
+[![BenchVision 报告预览，1P1D 双端对比显示第 33 秒 Prefill 排队 52 个请求，Decode 排队 6 个请求](docs/assets/overview.png)](https://coder-fny.github.io/benchvision-dump/demo.html)
 
 *1P1D 合成示例，含 1,200 条请求。第 33 秒，P 端排队 52 个请求，D 端排队 6 个。图中数值仅用于演示。*
 
@@ -67,7 +67,9 @@ vllm bench serve --model /path/to/model --base-url http://127.0.0.1:8000 \
 
 ## 试用示例
 
-安装 BenchVision 后即可体验，无需模型、加速卡或运行中的服务。下面的命令下载首页使用的[合成数据](examples/demo-1p1d.zip)，并在当前目录生成报告。
+**[直接打开 1P1D 示例报告](https://coder-fny.github.io/benchvision-dump/demo.html)**，无需安装。
+
+想在本地生成同一份报告？安装 BenchVision 后运行以下命令即可，无需模型或加速卡。
 
 ```bash
 curl -fL https://raw.githubusercontent.com/coder-fny/benchvision-dump/main/examples/demo-1p1d.zip -o demo-1p1d.zip

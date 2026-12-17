@@ -6,7 +6,7 @@
 
 | 我现在要做什么 | 从哪里开始 | 得到什么 |
 | --- | --- | --- |
-| 没有模型，先看看报告 | [运行示例](#运行示例) | 1P1D 交互式 HTML |
+| 没有模型，先看看报告 | [在线预览](https://coder-fny.github.io/benchvision-dump/demo.html) · [本地生成](#运行示例) | 1P1D 交互式 HTML |
 | 用 vLLM 压普通服务、单 P 或单 D | [自动采集](#自动采集) | 压测结束后自动生成报告 |
 | 通过代理压测 PD 分离服务 | [接入 PD 分离](#接入-pd-分离) | 同一份报告中对照 P、D 和各 DP |
 | 用自己的脚本压测一对 P、D | [自定义压测脚本](#自定义压测脚本) | 命令快照、服务时序和可读的客户端结果 |
@@ -34,7 +34,9 @@ bvd status
 
 ## 运行示例
 
-在一个空目录执行，无需模型、加速卡或在线服务。
+**[打开 1P1D 交互式报告](https://coder-fny.github.io/benchvision-dump/demo.html)**，无需安装。
+
+要在本地生成同一份报告，请先安装 BenchVision，再在空目录执行以下命令。无需模型、加速卡或在线服务。
 
 ```bash
 curl -fL https://raw.githubusercontent.com/coder-fny/benchvision-dump/main/examples/demo-1p1d.zip -o demo-1p1d.zip
@@ -46,7 +48,7 @@ bvd pd-report demo-1p1d.zip -o demo.html
 <details>
 <summary>查看示例报告截图</summary>
 
-![1P1D 示例报告，双端等待请求趋势与悬停读数](assets/overview.png)
+[![1P1D 示例报告，双端等待请求趋势与悬停读数](assets/overview.png)](https://coder-fny.github.io/benchvision-dump/demo.html)
 
 </details>
 
