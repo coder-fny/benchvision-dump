@@ -1,201 +1,328 @@
 # BenchVision 使用指南
 
-[返回首页](../README.md) · [命令行](#命令行) · [服务端采样](#服务端采样) · [自定义压测脚本](#自定义压测脚本) · [配置](#配置) · [归档格式](#归档格式与兼容性)
+[返回首页](../README.md) · [v0.6.5 发布说明](releases/0.6.5.md) · [下载 wheel](https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.5/benchvision_dump-0.6.5-py3-none-any.whl)
 
-以下示例中的相对路径均以仓库根目录为准。
+**先选入口。** 如果你已经在跑 `vllm bench serve`，直接安装插件，保留原来的启动和压测命令即可。只有需要单独观察服务或使用自定义客户端时，才需要额外的采集命令。
 
-## 工作原理
-
-wheel 根部带一个 `benchvision_dump_hook.pth`（内容 `import benchvision_dump.autohook;`），
-安装后落在 site-packages 根目录，因此每个 Python 进程启动时都会执行 `autohook`。
-`autohook` 只做字符串级的进程判定，普通进程不加载采集栈：
-
-| 进程类型 | 判定依据 | 动作 |
+| 我现在要做什么 | 从哪里开始 | 得到什么 |
 | --- | --- | --- |
-| bench 客户端 | `vllm bench` / `benchmark_serving.py` / `benchmark_throughput.py` | 采集 benchmark 结果 |
-| vLLM 服务端 | `vllm serve`、`python -m vllm.entrypoints.openai.api_server` | 记录服务会话与启动参数 |
-| 其他 | — | 完成进程识别后返回 |
+| 没有模型，先看看报告 | [运行示例](#运行示例) | 1P1D 交互式 HTML |
+| 用 vLLM 压普通服务、单 P 或单 D | [自动采集](#自动采集) | 压测结束后自动生成报告 |
+| 通过代理压测 PD 分离服务 | [接入 PD 分离](#接入-pd-分离) | 同一份报告中对照 P、D 和各 DP |
+| 用自己的脚本压测一对 P、D | [自定义压测脚本](#自定义压测脚本) | 命令快照、服务时序和可读的客户端结果 |
+| 只观察运行中的服务 | [服务端采样](#服务端采样) | 压缩时序和 JSON 摘要 |
+| 已有归档或旧版 HTML | [导出与重建](#导出与重建) | 重新生成一份单轮报告 |
 
-## 从源码安装
+[指标口径](#读懂报告) · [配置](#配置) · [命令行](#命令行) · [排查问题](#排查问题) · [从源码构建](#从源码构建)
 
-```bash
-python -m pip install .
-```
+## 安装
 
-将 wheel 安装到运行 vLLM 的 Python 环境；服务端与客户端共用同一环境时只需装一次。安装后照常运行：
-
-```bash
-vllm serve <model> ...          # 服务端
-vllm bench serve --model ...    # 客户端
-```
-
-## 命令行
+需要 Python 3.9 或更高版本。BenchVision 运行时只使用 Python 标准库。下面的命令也适用于已经装过早期 0.6.5 构建的环境。
 
 ```bash
-bvd capture --help          # 查看外部压测采集选项
-bvd pd-report run.zip -o report.html  # 从单轮归档生成离线报告
-bvd pd-report old.html -o rebuilt.html  # 从 0.6.5 旧版汇总 HTML 恢复已保存的数据
-bvd export [run_id ...] -o runs.zip  # 导出本地记录和引用的环境基线
-bvd status                 # 查看归档目录和记录状态
-bvd list [-n 30]           # 列出本地运行记录
-bvd note <run_id> <text>   # 给记录加备注
-bvd tag <run_id> <tag...>  # 打标签（-tag 移除）
-bvd import <file.json>...  # 导入历史结果 JSON
-bvd enable | disable       # 启停自动捕获（也可用数据目录下的 disabled 标记文件）
-bvd reconcile              # 回收中断运行留下的 pending 标记
-bvd config [key] [value]   # 查看/修改 settings.json
+python -m pip install --force-reinstall --no-cache-dir \
+  https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.5/benchvision_dump-0.6.5-py3-none-any.whl
 bvd --version
+bvd status
 ```
 
-## 服务端采样
+- 只看报告或读取已有归档时，在本机安装一次就够了。
+- 使用自动采集时，在压测端和每个服务实例实际运行 vLLM 的 Python 环境中安装。共用同一环境只需装一次。**已启动的服务需重启**，新进程才会加载插件。
+- `bvd status` 显示本地数据目录、可写状态、自动捕获开关和报告目录。它不会检查远端服务是否就绪。
 
-运行 `vllm bench serve` 或 `benchmark_serving.py` 时，自动采样使用独立 Python 子进程。Linux 下增加 10 点 nice 值，默认每 5 秒一次，HTTP 超时 800 ms，最长两小时。采样超时不会追赶错过的周期。收尾并发补采，客户端记录压测结束时间后才等待采集器，等待上限 3 秒。进程创建、服务端输出指标、日志和存储仍有资源成本。基准对照请用 `BMV_METRICS=0` 关闭这部分采集。显式指定原生 `--observer` 或 `--observer-config` 也会跳过自动采集。
+> **服务端部署前请检查访问范围。** 插件会提供包含启动参数和环境信息的 `/_perf_meta` 端点。默认未设置 `VLLM_PERF_TOKEN` 时，插件不要求访问令牌。只向可信压测端开放。有关令牌、开发模式和脚本快照，见[配置](#配置)。
 
-自动模式优先用 `VLLM_PERF_PD_ENDPOINTS`，也支持启动元数据和路由成员发现。只对可信服务使用自动发现。Conductor 不提供实例地址时请显式配置。提供 `BMV_METRICS_CONFIG` 指向 JSON 可覆盖目标。[telemetry.json](../examples/telemetry.json) 仅采集本机的 P、Master、本地 NPU 和日志。[host-only.json](../examples/host-only.json) 不访问推理端口。验证时使用独立命令和显式目标，避免路由发现。只需追加的目标放入 extra_targets。单个进程最多 32 个目标，每次每端点最多读取 8 MiB。日志和硬件仅按显式配置启用。独立运行示例：
+## 运行示例
+
+在一个空目录执行，无需模型、加速卡或在线服务。
 
 ```bash
-python3 -m benchvision_dump.capture.metrics_sampler --config examples/telemetry.json --seconds 60
+curl -fL https://raw.githubusercontent.com/coder-fny/benchvision-dump/main/examples/demo-1p1d.zip -o demo-1p1d.zip
+bvd pd-report demo-1p1d.zip -o demo.html
 ```
 
-- 自动模式沿用原有归档条件。成功后记录中的 metrics_timeseries 关联 `$BMV_HOME/runs/metrics/<run_id>.jsonl.gz`，随 bvd export 导出。独立命令另存同名 JSON 摘要，不依赖服务安装插件。
-- 时序行含采集机时间、目标 ID、角色及原始指标。engines 保存分引擎值，missing 和 complete 标识 Running、Waiting、KV 使用率缺项。建议显式配置预期 engine_ids，完全没出现的引擎无法通过动态发现推断。
-- delta 先按引擎差分，再跨引擎相加。rates.qps 只统计完成量，排除 abort/error。prompt_tps、computed_tps、generation_tps 分别为输入、实际计算、生成速率。实际计算优先使用 local_compute，否则按输入减去缓存。客户端端到端 QPS、TTFT、TPOT 仍取原始 benchmark 结果，服务窗口包含预热，禁止把 P 和 D 的完成速率相加。不同角色分别按 target_id 查看。
-- 优先使用进程启动时间。可配置同一 PID 命名空间下的本机 pid 或在 vLLM 目标设 check_meta 为 true，通过 /_perf_meta 获取 run_id，后者增加请求。无身份依据时差分标为 unverified。采集错误、计数回退、引擎或身份变化会断开差分窗口。缺指标不填零。
-- Mooncake Master 提供容量、已分配量、写入对象大小、查询次数和失败计数。实际读写字节依赖后端暴露的 master_read_bytes_total 和 master_write_bytes_total。D2D 的传输耗时、字节数、失败数来自 vLLM histogram/counter，active_transfer_bytes_per_s 按累加传输耗时计算，不能当作链路峰值。
-- log 来源只读取启动后追加的行，每次最多 4 MiB。提取 EPLB step、专家重平衡、Mooncake READ 事件，不存原始日志文本。日志轮转和截断会中断当前窗口。D 侧事件需要采集器能读取 D 日志。npu 来源仅读取本机 npu-smi info，不能代表远端卡。原始 Prometheus 标签可能包含模型和实例信息，分享前请检查。
-- summary 中 seconds 表示有效差分时间，collector 给出自动采集进程 CPU 秒、子命令 CPU 秒、峰值 RSS 和 nice 值。启用额外采集前请先在目标负载上做开关对照。
+用浏览器打开 `demo.html`。这份[合成归档](../examples/demo-1p1d.zip)有 1,200 条请求。先选 **双端对比 → Waiting**，悬停在第 33 秒，P 端有 52 个请求等待，D 端有 6 个。再选 **P · Prefill → 各 DP 多线**，点击图例逐条隐藏或恢复曲线。
+
+<details>
+<summary>查看示例报告截图</summary>
+
+![1P1D 示例报告，双端等待请求趋势与悬停读数](assets/overview.png)
+
+</details>
+
+## 自动采集
+
+### 普通服务、单 P 和单 D
+
+已有脚本的用户可以直接运行原命令。以下示例以单机普通服务为例，在两个终端中将 `/path/to/model` 换成同一个模型路径。
+
+**终端一 · 启动服务**
+
+```bash
+vllm serve /path/to/model --host 127.0.0.1 --port 8000
+```
+
+**终端二 · 等服务就绪后发起压测**
+
+```bash
+vllm bench serve --model /path/to/model --base-url http://127.0.0.1:8000 \
+  --dataset-name random --random-input-len 1024 --random-output-len 128 \
+  --num-prompts 200 --max-concurrency 16 --request-rate 4 \
+  --save-result --save-detailed
+```
+
+`--save-detailed` 让支持该选项的 vLLM 版本保存逐请求数组。用 `vllm bench serve --help` 核对当前环境的参数。只保存汇总值时，报告无法还原每条请求。BenchVision 可自动补充结果保存参数，但不会自动开启详细数组。
+
+测单 P 或单 D 时，将请求发往已经支持该压测方式的目标服务。插件根据服务上报的角色识别部署形态。切换到直连测试前，清除上一次 PD 测试留下的 `VLLM_PERF_PD_ENDPOINTS`，或只保留本次目标地址。
+
+### 在哪里看结果
+
+压测结束后，在压测端查找终端打印的 `BenchVision HTML:` 路径。报告可直接离线打开。文件名会按已采集内容加入模型、部署形态、并行策略、请求数、并发上限、目标速率、实测 QPS 和运行 ID 后缀。
+
+| 默认路径（相对于 `~/.benchmark_vision/`） | 内容 |
+| --- | --- |
+| `reports/*.html` | 单轮离线报告，文件名包含 `sim` 时表示模拟运行 |
+| `runs/<run_id>.json` | 已归档的客户端结果、服务实例和复现信息 |
+| `runs/metrics/<run_id>.jsonl.gz` | 已关联的服务端采样，按行压缩保存 |
+| `servers/` | 服务进程所在环境中的启动会话 |
+| `env-baselines/` | 环境基线及引用 |
+| `pending/` | 尚未收尾的运行标记 |
+
+**有 HTML 不一定有可导出的记录。** 自动采集会检查服务就绪状态、成员完整性、启动参数、环境信息和有效性能指标。若客户端有可读的成功或部分成功结果，但服务端校验未通过，仍可能生成标有“客户端结果”的 HTML。该报告不会出现在 `bvd list` 中。没有可读结果或进程被强制终止时，无法保证生成报告。
+
+## 接入 PD 分离
+
+压测端需要区分两个地址。**请求入口**是原来的代理地址，**采集目标**是各 P、D 实例的服务地址。设置采集目标不会改变推理请求的路由。
+
+1. 在 P、D 各实例及压测端安装插件，重启需要加载插件的服务。
+2. 代理能提供完整成员信息时可使用自动发现。否则，在压测端显式指定各实例的基础 URL。多个地址用逗号分隔，省略 `/metrics` 和 `/_perf_meta`。
+3. 继续使用原来的代理地址和压测命令。报告顶部应显示部署形态与两端并行策略，趋势图可以选择两端对比。
+
+```bash
+# 在压测端设置，替换为本轮可访问的实例地址
+export VLLM_PERF_PD_ENDPOINTS="http://prefill.example.org:8000,http://decode.example.org:8000"
+# 接着运行原来的 vllm bench serve 命令，--base-url 仍指向代理
+```
+
+角色取自实例元数据，不能靠地址顺序推断。若代理声明的实例数与实际发现的成员不匹配，自动归档可能失败。**能访问代理不代表能从压测端访问每个实例。** 请分别核对各实例的 `/_perf_meta` 和 `/metrics`。
 
 ## 自定义压测脚本
 
-标准 vLLM 压测会自动采集。客户端和服务端在启动时保存命令、目录、白名单环境变量和可读的模型配置。在启动前设置 `BMV_CAPTURE_SCRIPTS=1` 可附带本地脚本正文。归档时按 server run ID 关联同一数据目录里的服务快照，脚本正文不会通过 /_perf_meta 广播。标准压测已有的 input_lens、output_lens、ttfts 等数值数组会保留，未输出的字段不做推算。
+`bvd capture` 在外部启动压测命令并等待它退出。**v0.6.5 必须同时提供 `--p` 和 `--d`**，适用于一对 P、D。单端 vLLM 压测用[自动采集](#自动采集)，只读指标用[独立采样](#服务端采样)。
 
-其他客户端可在原命令外加一层采集。下面的 PID 来自本机已有服务，端口、PID 和结果路径需对应本次运行。不要把远端 PID 当作本机 PID。省略 PID 时仍可采集 HTTP 时序。
+假设已有的 `benchmark.sh` 会在当前目录写出 `result.json`，并在压测结束后退出。请替换示例地址，确保运行前结果文件尚不存在。
 
 ```bash
-bvd capture --p http://127.0.0.1:25411 --d http://127.0.0.1:25421 \
-  --p-pid "$P_PID" --d-pid "$D_PID" --scripts --engines 4 \
-  --result result.json -- bash benchmark.sh
-bvd export "$RUN_ID" -o run.zip
+bvd capture \
+  --p http://127.0.0.1:25411 \
+  --d http://127.0.0.1:25421 \
+  --result result.json \
+  -- bash benchmark.sh
+```
+
+`--` 之后是原命令。脚本自行决定请求入口。若脚本把压测放到后台后立即退出，采集也会提前结束。
+
+| 可选参数 | 何时使用 |
+| --- | --- |
+| `--result PATH` | 读取脚本实际写出的新 JSON，最大 128 MiB。支持包含 `completed`、`duration` 的 vLLM 结果，或包含 `client`、`requests`、`seconds`、`start_unix` 的详细记录。省略时只采集命令和服务信息 |
+| `--p-pid PID`、`--d-pid PID` | 采集器能直接读取对应本机进程时补充服务命令和环境。跨主机或 PID 命名空间不同请省略 |
+| `--engines 4` | 两端都预期有 4 个引擎时，检查编号 0–3 的指标是否齐全。两端数量不同可省略 |
+| `--p-log PATH`、`--d-log PATH`、`--npu` | 读取采集器可访问的日志和本机 NPU。指定远端 URL 不会让硬件采集自动切到远端 |
+| `--scripts`、`--include-script PATH` | 显式保存脚本正文。对已被 `exec` 替换的脚本，可配合 `--scripts` 重复指定路径 |
+| `--simulation` | 在报告和文件名中标记模拟运行 |
+
+外部入口会关闭子进程的重复自动捕获，并使用自己的采样目标。不要同时设置 `BMV_METRICS=0`。原命令失败时保留其非零退出码；即使压测成功，结果文件无效或采集失败也可能让外层命令返回非零。先查看终端中的运行 ID 和错误信息。
+
+## 服务端采样
+
+### 选择采样方式
+
+| 入口 | 默认间隔 | HTTP 超时 | 输出 |
+| --- | ---: | ---: | --- |
+| `vllm bench serve`、`benchmark_serving.py` 自动采样 | 5 秒 | 800 ms | 随通过校验的本轮记录归档 |
+| `bvd capture` | 5 秒 | 1,500 ms | 随外部采集记录归档 |
+| `python -m benchvision_dump.capture.metrics_sampler` | 1 秒 | 800 ms | 独立时序和摘要，不生成压测报告 |
+
+表中为未覆盖的默认值。自动采样默认最多运行 2 小时。采样器按实际间隔计算速率，错过的周期不补发。离线 `vllm bench throughput` 不会启动这里的在线服务采样器。
+
+### 指定采样目标
+
+将下列内容保存为 `metrics.json`，按部署修改地址和引擎编号。用 `target_id` 区分实例，`role` 填 `P`、`D` 或 `single`。同一地址不要重复配置。
+
+```json
+{
+  "interval_ms": 5000,
+  "timeout_ms": 800,
+  "targets": [
+    {"target_id": "P0", "role": "P", "url": "http://127.0.0.1:25411", "engine_ids": [0, 1, 2, 3]},
+    {"target_id": "D0", "role": "D", "url": "http://127.0.0.1:25421", "engine_ids": [0, 1, 2, 3]}
+  ]
+}
+```
+
+- **随 vLLM 压测采样**　在压测端设置 `export BMV_METRICS_CONFIG="$PWD/metrics.json"`，然后运行原命令。`targets` 替换自动发现的采样目标。若只想追加目标，省略 `targets` 并使用 `extra_targets`。此文件不替代 PD 成员元数据配置。
+- **单独观察 60 秒**　执行下面的命令。独立运行时显式提供目标，不依赖客户端压测。终端打印摘要路径、快照数和错误数，摘要与时序位于 `runs/metrics/`。
+
+```bash
+python -m benchvision_dump.capture.metrics_sampler --config metrics.json --seconds 60
+```
+
+最多配置 32 个目标，每次每端点最多读取 8 MiB。需要扩展时参考 [vLLM、Mooncake Master、日志和 NPU 配置](../examples/telemetry.json) 或 [跳过推理端口的配置](../examples/host-only.json)。后者仍访问 Mooncake Master。请先修改示例中的端口和日志路径。
+
+<details>
+<summary>如何判断某段曲线是否可信</summary>
+
+- `engines` 保存各引擎读数。`missing` 和 `complete` 描述 Running、Waiting、KV 使用率等缺项。动态发现无法识别从未出现的引擎，已知数量时建议指定 `engine_ids`。
+- 采样器优先使用配置的本机 PID 或端点暴露的进程启动时间。可设 `check_meta: true` 额外查询服务身份。缺少身份依据时连续性标记为 `unverified`。
+- 采集失败、计数器回退、引擎集合或进程身份变化会中断差分。速率至少需要两个连续有效样本。检查 `metrics_timeseries.summary` 中的 `resets`、`incomplete`、`identity_verified`。
+- `log` 目标只读取采样开始后追加的日志，提取可识别的 EPLB 和 Mooncake 事件。日志轮转、截断或无读取权限都可能导致事件缺失。
+
+</details>
+
+### 评估采集开销
+
+自动采样使用独立 Python 进程，在支持的平台尝试将 nice 值增加 10。报告在压测计时结束后生成，可能延长命令退出时间。服务端导出指标、读日志、运行 `npu-smi` 和写盘仍有开销。
+
+要评估影响，保持请求集、预热、缓存状态、并发与速率一致，交替运行多轮。比较以下三种设置的 QPS、TTFT、TPOT，再查看报告里的采集 CPU 时间和峰值内存。
+
+| 在压测端启动前设置 | 用途 |
+| --- | --- |
+| `BMV_DISABLE=1` | 关闭该进程的自动捕获，使用压测工具自身输出作为对照 |
+| `BMV_METRICS=0` | 保留客户端自动记录和报告，关闭后台指标采样 |
+| 两者均不设置 | 按当前配置正常采集 |
+
+若客户端显式使用 `--observer` 或 `--observer-config`，BenchVision 也会跳过自动指标采样。以上对照针对标准压测入口。
+
+## 读懂报告
+
+**先看客户端结果，再看服务端趋势。** 客户端计时覆盖这一轮请求，服务端采样窗口可能还包含预热和收尾。排查某个时间段时，请先核对两边的时间范围。
+
+| 问题 | 看哪些指标 | 解读方式 |
+| --- | --- | --- |
+| 发出的负载和完成量一致吗？ | 并发上限、目标 Request Rate、实测 QPS | 并发上限是配置值，峰值并发另看实测负载。`inf` 表示不限制到达速率，并发上限仍有效 |
+| 请求在哪一端排队？ | 双端对比 → Waiting / Running | 在同一时刻比较 P 和 D，再切到单端查看各 DP。短暂排队可能发生在采样点之间 |
+| 同样的输入量，计算量为什么不同？ | 输入 TPS、未命中 TPS、前缀缓存命中率 | 未命中 TPS 优先使用本地计算计数，缺少时按输入减去已缓存 token 估算。前缀命中率只统计本地缓存 |
+| 慢在首 token 还是后续生成？ | TTFT、TPOT 的平均值、P50、P90 | TTFT 是首 token 延迟，TPOT 是后续每个输出 token 的平均耗时。每条请求只输出 1 个 token 时，TPOT 显示 `-` |
+| 是少数 DP 负载过高吗？ | DP 负载均衡分析 | 对照成功请求、输入量、未命中量和 KV 使用峰值。不均衡率为同端最大值除以均值，再减 1，按百分比显示 |
+| 投机解码接收了多少？ | 投机接收率、投机接收长度 | 接收率为接收的草稿 token 数除以提出的草稿 token 数。接收长度为 1 加接收的草稿 token 数除以草稿轮数，含奖励 token |
+
+服务端速率按相邻样本的计数增量除以实际间隔计算。汇总 DP 时先对各引擎做差，比例指标先合计分子和分母。**不要将 P 和 D 的完成 QPS 相加**，它们可能处理的是同一批请求。服务端完成量排除标为 abort 或 error 的请求。
+
+### 哪些视图取决于采集内容
+
+- **请求明细**需要可对齐的数值数组或详细请求记录。只有汇总结果无法还原散点。没有有效的逐请求完成时间时，横轴使用请求序号，客户端时间曲线不会凭空补齐。
+- **各 DP 曲线**需要带引擎标签的连续样本。只有汇总速率时，无法反推出某个 DP 的读数。
+- **KV 传输**需要对应的字节和耗时计数，或可识别的 READ 日志。块列表长度不能直接换算为带宽。Mooncake Master 的容量、读写统计与 P/D 直传指标分别来自不同端点。
+- **复现配置**只展示实际记录的参数、环境和快照。复制前请核对模型路径、主机地址、设备编号和已脱敏的值。Shell 引号、管道、重定向以及运行中修改的环境变量未必能还原。
+
+## 导出与重建
+
+在压测端找到运行 ID，然后导出**一轮**。下面的 `RUN_ID` 替换成 `bvd list` 显示的完整 ID。
+
+```bash
+bvd list -n 10
+bvd export RUN_ID -o run.zip
 bvd pd-report run.zip -o report.html
 ```
 
-- 入口等待前台压测命令退出，保留其非零返回码。请使用全新的结果路径。启动前读取快照，独立低优先级进程每五秒读取一次两端 /metrics，退出后读取结果并压缩归档。采集与压测共用机器和服务，仍有开销。可按需加 --p-log、--d-log 和 --npu。--simulation 标记模拟环境。
-- --scripts 只读取参数里的 Python 和 shell 文件、同目录的直接字面量引用，以及 Linux 上可识别的父 shell 脚本。每个快照最多 8 个文件，每个最多 64 KiB。不执行脚本解析，不递归扫描目录。exec 已替换的入口可用 --include-script serve.sh 和 --include-script run-pd.sh 指定，标为手动提供。Linux 读取同用户进程的 /proc，macOS 用 KERN_PROCARGS2 读取参数和初始环境，并用 lsof 获取目录。没有访问权限时标记缺失。仅对可信命令开启脚本收集，敏感词过滤无法识别所有私密数据，分享前请检查 ZIP。
-- --result 可省略，此时仅归档启动快照与服务时序。支持含 completed、duration 的标准 vLLM JSON。若已有客户端输出包含 client、requests、seconds、start_unix 的 PD 记录（字段示例见 capture/pd_trial.py），可生成完整逐请求报告。结果文件上限 128 MiB。不在请求路径插桩，无法从聚合指标恢复自定义客户端未记录的单请求事件。重建时优先使用单轮导出 ZIP。旧版汇总 HTML 没有保存各 DP 的完整时序，无法由它推算 DP 不均衡率。
+`bvd export` 可以打包多轮；省略 ID 会导出全部本地运行。`bvd pd-report` 一次只接受一轮归档。请使用新的输出文件名，已有 ZIP 和 HTML 不会被覆盖。
 
+| 手头的文件 | 如何使用 |
+| --- | --- |
+| HTML 报告 | 直接用浏览器打开，无需连接原服务 |
+| 单轮 ZIP | 优先用它重建，保留已归档的时序和环境基线引用。支持 schema v3、`bvd.external.1` 和 `bvd.pd.1` |
+| 旧版 0.6.5 汇总 HTML | 运行 `bvd pd-report old.html -o rebuilt.html`。需要原页面含“客户端原始结果”和“采集覆盖与开销”。可恢复已保存的数据，无法补回未存储的 DP 计数和请求完成时间 |
+| 历史 vLLM JSON | `bvd import result.json` 可导入本地列表。它生成 schema v1 记录，不自动补采服务信息，也不能直接用当前报告入口重建 |
 
-### 命令来源与边界
+<details>
+<summary>单轮 ZIP 里有哪些文件？</summary>
 
-- 外部采集将提交的 argv 保存在 reproduction 中。启动观察线程在约 50、300、1000 ms 时读取入口及其子进程，每轮最多八个进程。入口已稳定且不是 shell 时提前结束。process_observation.processes 保存各次观察到的不同进程和命令，附带 PID、父 PID、参数数组、目录、来源、白名单环境变量及采样命中次数。观察线程独立于压测进程，期间不会停止被测进程，也不代理流量。
-- 复制命令时只进行 Shell 转义和分行。报告不执行脚本、不解析脚本内容来构造命令，也不将结果中的默认值、自动生成的盐值等添加到 argv。入口和进程分别展示。多个子进程可能包含辅助程序，不能假设每个进程都是压测客户端。
-- 长时间预热后才启动的子进程、极短任务、在其他容器或其他主机启动的进程可能无法观测。操作系统提供的是采样时可见的参数和初始环境，无法还原用户原来的引号、重定向、管道或运行中修改过的环境。服务环境和压测结果可能包含内部信息，导出前请审阅。
-- vLLM 自动挂钩在注入保存参数前记录自身进程，未安装挂钩的脚本可直接在原命令外使用 bvd capture。服务与客户端无需改动代码或脚本。脚本正文需显式开启 --scripts 或 BMV_CAPTURE_SCRIPTS=1。
+| 路径 | 内容 |
+| --- | --- |
+| `runs/<run_id>.json` | 单轮主记录。标准 vLLM 归档从 `config`、`metrics`、`server.instances` 查看负载、结果与各实例启动参数 |
+| `runs/metrics/<run_id>.jsonl.gz` | 有采样时由 `metrics_timeseries.path` 引用，路径相对于 `runs/` |
+| `env-baselines/<id>.json` | 已关联的环境基线，按 ID 去重 |
 
-## 每轮自动生成离线 HTML
+标准归档中的 `environment_ref` 和 `benchmark_environment_ref` 是 `environments` 数组的下标，从 0 开始。进程命令和脚本快照可能位于 `reproduction`、`server_reproduction`、`process_observation`。不同入口可用字段不同。
 
-安装本版本后，标准 vLLM 自动挂钩在压测退出并读到结果后生成报告。外部客户端使用原有的 `bvd capture … -- 原命令` 入口。无需再执行 export 或 pd-report。报告生成在正式压测计时和采样结束后进行，会增加命令退出前的处理时间。报告写入失败时不改变压测退出码。
-
-默认目录为 `~/.benchmark_vision/reports/`，设置 BMV_HOME 后使用其下的 reports 目录。终端打印本轮绝对路径，`bvd status` 可查看目录。HTML 可离线打开，包含命令、内网地址及用户启用的脚本快照，请按原始采集记录的权限保管。
-
-文件名按开始时间、模型、部署形态、并行策略、请求数 N、并发上限 C、目标 RR、实测 QPS 和运行 ID 后缀排列。相同并行策略只写一次，异构部署按 P 和 D 分开标注。模拟报告含 sim，缺失项省略。全部信息取自该轮记录。
-
-标准 vLLM 和外部采集共用交互式报告。没有逐请求完成时间时，散点图使用原始数组序号，吞吐趋势只显示有时间依据的采样。每条请求只输出一个 token 时，TPOT 显示 `-`。只有汇总结果时展示已保存的指标、延迟统计和可用时序。服务端元数据不足以通过归档校验时，生成标有“客户端结果”的本地 HTML，不将其混入已核验的运行记录。没有可读结果的标准压测或被强制终止的进程无法自动生成报告。
-
-趋势图中的前缀缓存命中率使用本地 prefix_cache_hits_total 与 prefix_cache_queries_total 的区间增量比，不含外部 KV 命中。投机接收率为接收草稿 token 数除以草稿 token 总数。投机接收长度按 vLLM 口径包含奖励 token，等于 1 加接收草稿 token 数除以草稿轮数。各 DP 分别做差，汇总时先合计分子、分母。分母为零、计数器缺失或重置时留空。
+</details>
 
 ## 配置
 
-所有配置项统一放在 `settings.json`（位置：数据目录下；默认 `~/.benchmark_vision/settings.json`，
-可用 `BMV_HOME` 改）。`bvd config` 读写该文件；`BMV_*` 环境变量优先级更高，适合 CI/自动化。
+用 `bvd status` 确认当前生效的数据目录和配置文件位置。默认配置文件是 `~/.benchmark_vision/settings.json`。设置 `BMV_HOME` 后，命令和新启动的进程会在指定目录查找配置。请在压测和后续导出时使用同一个目录。
 
-| 配置项 | 环境变量 | 默认值 | 说明 |
+### 持久配置
+
+下表中的环境变量优先于同名用途的配置项。执行 `bvd config` 查看设置，使用 `bvd config stale_hours 12` 这类命令修改。自动捕获还会检查数据目录下的 `disabled` 标记。
+
+| 配置项 | 环境变量 | 默认值 | 作用 |
 | --- | --- | --- | --- |
 | `home_dir` | `BMV_HOME` | `~/.benchmark_vision` | 数据根目录 |
-| `debug` | `BMV_DEBUG` | `false` | 打印 `[bmv]` 调试日志到 stderr |
-| `disable` | `BMV_DISABLE` | `false` | 全局关闭自动采集 |
-| `server_dev_mode` | `BMV_SERVER_DEV_MODE` | `true` | 服务端采集开关 |
-| `stale_hours` | `BMV_STALE_HOURS` | `6.0` | pending 标记超时判定为中断 |
-| `vcs_extra_dirs` | `BMV_VCS_EXTRA_DIRS` | `[]` | 额外采集代码版本的仓库目录（`:` 分隔） |
+| `disable` | `BMV_DISABLE` | `false` | 停用自动捕获 |
+| `debug` | `BMV_DEBUG` | `false` | 调试。排查早期挂钩问题请在启动前显式设置 `BMV_DEBUG=1` |
+| `server_dev_mode` | `BMV_SERVER_DEV_MODE` | `true` | 允许插件在未指定时设置 `VLLM_SERVER_DEV_MODE=1`，方便读取 `/server_info` |
+| `stale_hours` | `BMV_STALE_HOURS` | `6` | 回收遗留运行标记时的超时阈值 |
+| `vcs_extra_dirs` | `BMV_VCS_EXTRA_DIRS` | `[]` | 额外检查版本的仓库目录，环境变量用冒号分隔 |
 
+### 进程环境变量
 
-## 本地归档
+以下选项直接从进程环境读取。将它们设置在需要生效的终端或容器中。
 
-采集结果仅写入本地。跨机 PD 压测时，压测端仍通过测试集群内的 `/_perf_meta` 获取各服务实例的启动信息。
+| 变量 | 用途 |
+| --- | --- |
+| `VLLM_PERF_PD_ENDPOINTS` | 压测端指定服务成员地址，逗号或分号分隔 |
+| `VLLM_PERF_TOKEN` | 服务端与压测端配置相同的令牌，供元数据接口校验。它不会给采样器的 `/metrics` 请求自动添加认证 |
+| `BMV_METRICS_CONFIG` | 自动采样的 JSON 配置路径 |
+| `BMV_METRICS=0` | 停止自动服务端指标采样 |
+| `BMV_AUTO_SAVE=0` | 禁用自动补充结果保存参数。此时应自行确保压测工具写出可读取的结果 |
+| `BMV_CAPTURE_SCRIPTS=1` | 在自动采集时附带可识别的本地脚本正文 |
+| `BMV_ENV_SKIP` | 排除指定变量或以下划线结尾的前缀，例如 `PRIVATE_,INTERNAL_KEY` |
 
-压测端将结果写入数据目录的 `runs/<run_id>.json`，服务端将启动会话写入各自数据目录的 `servers/`。使用 `bvd list` 查找运行，再用 `bvd export <run_id> -o run.zip` 打包记录及其引用的环境基线。
+### 环境基线与脚本快照
 
-## 安全说明
+需要对比不同轮次的环境变化时，在每个服务容器中，**先执行 `bvd env baseline`，再设置调优变量并启动服务**。基线和服务使用同一数据目录。归档用 `env_baseline_id` 和 `env_delta` 记录新增、修改和删除；没有基线时保留可采集的环境快照。需要重建时执行 `bvd env baseline --reset`，旧基线保留供历史记录引用。
 
-- **环境快照遮蔽凭证**：`env_snapshot` 白名单命中 `*_AK` / `*_SK` / `*_KEY` / `*_TOKEN` / `*_SECRET`
-  等名称时值替换为 `***`，只保留"设置过"这一事实。
-- **settings.json 位置**：默认 `~/.benchmark_vision/settings.json`（不再写进 site-packages），
-  pip 升级不会丢配置；旧版本写在包目录的配置仍会被自动识别。
+每份脚本快照最多包含 8 个文件，每个文件最多 64 KiB。自动采集只会按服务运行 ID 关联同一数据目录下可见的服务快照。跨机器能读到元数据，不代表脚本正文也会传回客户端。外部采集会在启动初期观察入口与子进程，极短任务或长时间预热后才启动的进程可能错过观察窗口。
+
+**分享前请检查 HTML 和 ZIP。** 快照可能包含内部地址、路径和脚本内容。脱敏规则无法识别所有秘密信息。若无需插件自动启用开发模式，启动服务前设置 `BMV_SERVER_DEV_MODE=0`，并检查运行环境是否已自行设置 `VLLM_SERVER_DEV_MODE`。
+
+## 命令行
+
+0.6.5 使用本地归档，已移除 `login`、`upload` 和 `import-bundle`。跨机器传递结果请使用单轮 ZIP。
+
+| 任务 | 命令 |
+| --- | --- |
+| 确认环境 | `bvd --version`、`bvd status` |
+| 查看运行和添加备注 | `bvd list -n 10`、`bvd note RUN_ID "调整并发上限"` |
+| 添加或移除已有标签 | `bvd tag RUN_ID baseline`、`bvd tag RUN_ID -- -baseline` |
+| 导出与重建 | `bvd export RUN_ID -o run.zip`、`bvd pd-report run.zip -o report.html` |
+| 查看外部采集选项 | `bvd capture --help` |
+| 查看或修改配置 | `bvd config`、`bvd config stale_hours 12` |
+| 暂停或恢复自动捕获 | `bvd disable`、`bvd enable` |
+| 回收中断标记 | `bvd reconcile`，只回收遗留状态，无法恢复未写出的结果 |
+
+## 排查问题
+
+| 现象 | 优先检查 |
+| --- | --- |
+| 安装后没有 HTML | 在压测端运行 `bvd status`，检查目录和捕获开关。确认 `bvd` 和 `vllm` 使用同一 Python 环境，进程正常退出且写出了结果。必要时启动前设置 `BMV_DEBUG=1` |
+| 有 HTML，列表中找不到这轮 | 查看报告是否标有“客户端结果”。核对各实例是否已重启、元数据是否就绪、令牌是否一致，以及代理发现的成员是否完整 |
+| 只有一个端或角色不对 | 检查是否残留上一轮的 `VLLM_PERF_PD_ENDPOINTS`。核对 P、D 的实例 URL、实际角色和显式采样配置 |
+| HTTP 返回成功但采样报错 | 确认目标的 `/metrics` 返回相应指标文本，检查超时、代理、响应大小和采样错误。可用独立采样先验证单个目标 |
+| 没有 DP 曲线或命中率 | 检查是否有连续有效样本、引擎标签和对应计数器。分母为零时比例无定义，不能按 0% 解读 |
+| `bvd capture` 启动失败 | 确认 P、D 两个地址都已传入，`--result` 对应文件尚不存在，采样未被禁用，原命令放在 `--` 之后 |
+| 导出或重建失败 | 确认运行 ID、单轮 ZIP、引用的时序文件、归档格式和输出路径。重新生成时请换新文件名 |
 
 ## 从源码构建
 
+在仓库根目录执行。构建工具和测试不属于 BenchVision 的运行时依赖。
+
 ```bash
-python3 -m build                    # 推荐（需 pip install build）
-# 或老环境直接：
-python3 setup.py bdist_wheel
+python -m pip install build
+python -m build
+python -m unittest discover -s tests
 ```
 
-产物：`dist/benchvision_dump-0.6.5-py3-none-any.whl`。
-`setup.py` 里的自定义 `build_py` 负责把 `benchvision_dump_hook.pth` 放进 wheel 根目录，
-这是自动挂载生效的前提，不要删除。
+安装 `dist/` 下的 wheel，确认根目录中包含 `benchvision_dump_hook.pth`。Python 启动时通过它识别服务和压测进程。普通 Python 进程只做入口识别，不加载完整采集模块。
 
-## 归档格式与兼容性
-
-### 0.5.1 跨机 PD 压测归档
-
-每条新归档的 PD 压测在 `server.instances` 中分别保存 prefill 和 decode 的
-`run_id`、启动参数 `launch_argv`、启动命令 `launch_command`、环境快照
-`env_snapshot` 和对应的 `env_commands`。环境命令按采集范围内的生效值生成
-`export` 语句，密钥等敏感参数会脱敏。顶层的 `benchmark_command` 和 `argv`
-保留插件注入保存参数之前的压测命令，`metrics` 保存本轮性能数据。
-
-任一角色缺少启动命令或环境信息，或服务压测没有成功请求或有效性能指标时，
-该轮跳过归档。硬中断遗留的标记可用 `bvd reconcile` 回收到
-`BMV_HOME/diagnostics/aborted/` 供排查。
-
-### 0.5.2 PD 压测归档（schema_version 3）
-
-压测端在 `BMV_HOME/runs/<id>.json` 写入本轮结果。顶层 `argv` 为 benchmark
-命令参数，`metrics` 为性能结果。`server.cluster_run_id` 标识服务组合，
-`server.instances` 为各角色独立的启动记录。按 `role` 查找 prefill/decode，
-用 `launch_argv` 还原该端命令，用 `env_snapshot` 还原已采集的环境变量。
-可在 POSIX shell 中按如下方式打印：
-```bash
-jq -r '.server.instances[] | "# " + .role, (.env_snapshot | to_entries[] |
-  "export " + .key + "=" + (.value | @sh)), (.launch_argv | @sh)' "$record"
-jq -r '.argv | @sh' "$record"
-```
-服务就绪后另存的 `servers/<session_id>.json` 按服务进程生成。
-
-### 0.5.3 运行环境
-
-PD 归档的 `environments` 数组按内容去重，数组下标从 0 开始。
-`benchmark_environment_ref` 指向压测进程的环境，每个 P/D 实例的
-`environment_ref` 指向对应服务进程的环境。环境包含 `cards`、
-`cann_version`、`driver_versions` 和 `pip_list`（包名到版本的映射）。
-服务端升级后需重新启动服务才能上报完整快照。旧端点只使用它实际返回的字段；
-未上报或读取失败的版本、包清单以 null 表示。容器中无可见卡时 cards 为 []。
-
-### 单 Prefill 和单 Decode
-
-0.6.1 支持直接对单 P 或单 D 的服务地址压测，也可通过
-`VLLM_PERF_PD_ENDPOINTS` 指定该服务唯一的元数据端点。角色由服务的
-`/_perf_meta` 上报。新归档的 `topology_mode` 为 `prefill_only` 或
-`decode_only`，`server.instances` 包含该端的启动参数、环境及运行标识。
-混合 P/D 部署继续使用 `pd_disaggregated`；配置或路由报告的成员缺失时跳过归档。
-
-### 0.6.2 服务环境基线
-
-安装插件后，在每个服务容器内执行 `bvd env baseline`，再设置本轮调优变量并启动服务。初始化基线和运行服务时使用同一个 `BMV_HOME`。需要重新建立基线时执行 `bvd env baseline --reset`。旧基线保留供历史记录和导出使用。
-
-P/D 各自比较服务启动环境与本容器基线。初始化后环境字段为 `env_baseline_id` 和 `env_delta`（added / changed / removed），无基线时保留 env_snapshot。敏感值先脱敏再比较，因此两个不同的已脱敏值无法区分。差量描述环境变化，不能标识修改人。离线交付使用 `bvd export RUN_ID -o run.zip`，其中包含引用的基线。
-
-0.6.3 起，初始化基线后，默认白名单以外的自定义变量也参与新增、修改、删除比较。未变化的白名单外变量仅参与服务容器本地比较，不进入接口、运行归档或离线包。BMV_ENV_SKIP 可排除名称或以下划线结尾的前缀。升级自 0.6.2 时请在设置调优变量前重新初始化基线；旧版未记录的变量从本次初始化起比较。
-
-## 版本发布说明
-
-从 [0.6.4](releases/0.6.4.md) 起，每个版本在 `docs/releases/<版本号>.md` 记录用户可见的改动和验证方式。维护者将说明与版本号一并提交后，推送对应的 `v<版本号>` 标签，GitHub Actions 会用该说明创建 [GitHub Release](https://github.com/coder-fny/benchvision-dump/releases)。
+[返回首页](../README.md) · [版本记录](https://github.com/coder-fny/benchvision-dump/releases)
