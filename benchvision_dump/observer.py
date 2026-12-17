@@ -93,6 +93,14 @@ class Session:
         self.interval = float(config.get("interval_ms", 1000)) / 1000
         if not 0 < self.interval <= 60 or config["duration_ms"] <= self.interval*1000:
             raise ValueError("采样间隔或采集时长无效")
+        from .capture.launch_scripts import capture_sources
+        try:
+            copies = capture_sources(self.root, config, os.getenv("BMV_OBS_LAUNCH_SCRIPTS"))
+            for target, item in copies.items():
+                if "error" in item:
+                    _log(f"{target} 启动脚本未保存，{item['error']}")
+        except (ValueError, OSError, TypeError) as exc:
+            _log(f"启动脚本配置或写入失败，继续采集（{type(exc).__name__}）")
         source = self.root / "collector-input.json"
         _write(source, config)
         with (self.root / "collector.log").open("wb") as log:

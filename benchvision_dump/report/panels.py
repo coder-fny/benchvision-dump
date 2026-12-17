@@ -3,6 +3,7 @@ import json
 import re
 
 from ..dynamic.metrics import dumps, number, write
+from . import launch as startup
 
 FLAGS = set("""model served-model-name dtype quantization max-model-len
 tensor-parallel-size data-parallel-size pipeline-parallel-size prefill-context-parallel-size
@@ -72,42 +73,83 @@ def metadata(root, config, coverage, client, frames):
     if b["id"] != config["run_id"] or any(x.get("run_id", b["id"]) != b["id"] for x in [*ids, pre, result, coverage]):
         raise ValueError("运行 ID 不一致")
     groups = [["BenchVision · 本轮记录", {"运行 ID": b["id"], "压测状态": b.get("status"), "拓扑": b.get("topology"),
-               "归档条件": "满足" if b.get("eligible") else "未满足，保留本地报告", "服务检查": b.get("validity")}],
-              ["BenchVision · 客户端环境", versions(b.get("environment"))]]
-    for i, m in enumerate(b.get("instances", []), 1):
+               "归档条件": "满足" if b.get("eligible") else "未满足，保留本地报告", "服务检查": b.get("validity")}]]
+    members = list(b.get("instances") or [])
+    is_pd = config.get("scenario_kind") != "single"
+    observations = {}
+    for item in ids:
+        runtime = (item.get("identity") or {}).get("runtime") or {}
+        observations[item["target_id"]] = runtime.get("startup_observation") or {}
+    if is_pd:
+        # Never join multiple endpoints by their list position.
+        for role in ("P", "D"):
+            targets = [t for t in config["targets"] if t["role"] == role]
+            known = [m for m in members if startup.ROLES.get(str(m.get("role")).lower()) == role]
+            for t in targets:
+                obs = observations.get(t["target_id"], {})
+                args = obs.get("argv_tail")
+                if not args:
+                    continue
+                if not known:
+                    members.append(dict(role=role, launch_argv=args, env_snapshot=obs.get("environment"),
+                                        source_target=t["target_id"]))
+                elif len(known) == len(targets) == 1 and not known[0].get("launch_argv"):
+                    known[0].update(launch_argv=args, source_target=t["target_id"])
+    scripts = {}
+    for i, m in enumerate(members, 1):
         fields = versions(m.get("runtime_environment"))
         fields.update(launch(m.get("launch_argv") or []))
         fields.update({k: v for k, v in (m.get("env_snapshot") or {}).items() if ENV.fullmatch(k)})
         fields.update(pick(m, "run_id model tensor_parallel_size pipeline_parallel_size data_parallel_size "
                            "kv_connector vllm_commit vllm_version"))
-        groups.append([f"BenchVision · {m.get('role') or '服务端'} #{i}", fields])
+        role = startup.ROLES.get(str(m.get("role")).lower())
+        title = f"BenchVision · {m.get('role') or '服务端'} #{i}"
+        if is_pd and role:
+            code = startup.script(m, role, FLAGS, ALIASES, NESTED, ENV)
+            if code:
+                name = f"{role}-server-{i}.sh"
+                scripts[title] = dict(name=name, code=code,
+                                      source="进程快照" if m.get("source_target") else "服务端元数据")
+                try:
+                    path = root/"report"/"launch-scripts"/name
+                    path.parent.mkdir(mode=0o700, exist_ok=True)
+                    path.write_text(code, encoding="utf-8")
+                except OSError:
+                    pass  # The embedded copy is still downloadable.
+            else:
+                fields["启动脚本"] = "缺少服务启动参数"
+        groups.append([title, fields])
     workload = dict(b.get("workload") or {})
     workload.update(
         pick(client, "model_id date backend num_prompts max_concurrency request_rate burstiness duration"))
+    manifest = optional(root/"launch-scripts/source/manifest.json", {})
+    if manifest.get("run_id") == b["id"]:
+        for key, source in manifest.get("sources", {}).items():
+            workload["启动原文件 · "+key] = ("未采集 · "+source["error"] if source.get("error") else
+                                          "launch-scripts/source/"+source["file"]+" · SHA256 "+source["sha256"])
     groups.append(["压测配置", workload])
-    observed_instances = []
     for t in config["targets"]:
         key = t["target_id"]
-        ident = next((x.get("identity") for x in ids if x["target_id"] == key), None) or {}
-        obs = (ident.get("runtime") or {}).get("startup_observation") or {}
+        if is_pd:
+            continue
+        obs = observations.get(key, {})
+        args = obs.get("argv_tail") or []
+        if args and not any(m.get("launch_argv") or m.get("tensor_parallel_size") for m in members):
+            members = [dict(role=t["role"], launch_argv=args)]
         env = {k: v for k, v in (obs.get("environment") or {}).items() if ENV.fullmatch(k)}
         q = next(x for x in coverage["targets"] if x["target_id"] == key)
         count = sum(f["fetch_windows"][key]["status"] == "observed" for f in frames)
         gaps = [x["feature"]+" · "+x["status"] for x in pre.get("checks", [])
                 if x.get("target_id") == key and not x["status"].startswith("available")]
-        args = obs.get("argv_tail") or []
-        if args:
-            observed_instances.append(dict(role=t["role"], launch_argv=args))
         groups.append([t["role"]+" / "+key, {
             "实例": t["instance_id"], "Engine": ", ".join(map(str, t["engine_ids"])),
             "启动参数来源": "压测前进程快照" if args else "未采集", **launch(args), "环境变量": env or "未采集",
             "有效抓取 / 已记录时间槽": f"{count} / {len(frames)} · {100*count/len(frames):.1f}%",
             "进程连续性": q["continuity"].get("status", "未核验"), "抓取或解析失败": q.get("fetch_or_parse_failures", "未知"),
             "计数器重置": q.get("counter_resets", "未知"), "预检缺项": ("，".join(gaps) or "无") if "checks" in pre else "未提供"}])
-    if observed_instances and not any(m.get("launch_argv") or m.get("tensor_parallel_size")
-                                      for m in b.get("instances", [])):
-        b["instances"] = observed_instances
-    info = dict(groups=groups, status=result.get("status", "未核验"), interval=config.get("interval_ms", 1000))
+    b["instances"] = members
+    info = dict(groups=groups, scripts=scripts, status=result.get("status", "未核验"),
+                interval=config.get("interval_ms", 1000))
     return info, b
 
 
@@ -129,20 +171,34 @@ def eplb(root, config, frames):
     slots = {(k, w["fetch_start"]): i for i, f in enumerate(frames) for k, w in f["fetch_windows"].items()
              if w["status"] == "observed" and w.get("fetch_start")}
     prefix = "eplb:expert_hotness:"
+    balance = "eplb:expert_load:balancedness"
+    balances = {}
     path = root/"capture/normalized/metrics.jsonl"
     if not path.exists():
         warnings["缺少归一化指标文件"] = None
     else:
         with path.open(encoding="utf-8") as stream:
             for line in stream:
-                if prefix not in line:
+                if prefix not in line and balance not in line:
                     continue
                 r = json.loads(line)
                 target = r["target_id"]
                 if r["run_id"] != rid or target not in roles:
                     raise ValueError("EPLB 指标来源不匹配")
                 i = slots.get((target, r["fetch_start"]))
-                if i is None or not r["name"].startswith(prefix):
+                if i is None:
+                    continue
+                if r["name"] == balance:
+                    key = (target, i, tuple(sorted(r["labels"].items())))
+                    if not number(r["value"]) or not 0 <= r["value"] <= 1:
+                        warnings[target+" 已排除无效均衡度"] = None
+                    elif key in balances:
+                        balances[key] = None
+                        warnings[target+" 重复均衡度已排除"] = None
+                    else:
+                        balances[key] = dict(slot=i, time=r["fetch_start"], balancedness=r["value"])
+                    continue
+                if not r["name"].startswith(prefix):
                     continue
                 field = r["name"][len(prefix):]
                 labels = dict(r["labels"])
@@ -175,6 +231,13 @@ def eplb(root, config, frames):
                         point[phase+k] = val
         if number(point.get("current_mean")) or number(point.get("current_max")):
             add(dict(target=target, role=roles[target], source="metrics", labels=labels), point)
+    for (target, _, labels), point in balances.items():
+        if point is not None:
+            add(dict(target=target, role=roles[target], source="metrics", labels=labels,
+                     metric=balance), point)
+    for series in groups.values():
+        if series["source"] == "metrics":
+            series["points"].sort(key=lambda p: p["slot"])
     data = dict(run_id=rid, warnings=list(warnings), series=list(groups.values()))
     write(root/"report/eplb.json", data)
     return data

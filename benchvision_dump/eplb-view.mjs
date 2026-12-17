@@ -11,7 +11,7 @@ export function showEplb(root, data, single) {
   }
   get('view').hidden=false;
   for(const [i,s] of series.entries()){
-    const source=s.source==='log'?'日志 '+s.file:'指标';
+    const source=s.source==='log'?'日志 '+s.file:s.metric?'均衡度指标':'热度指标';
     const labels=s.model||s.labels?.map(([k,v])=>k+'='+v).join(' ')||'';
     select.add(new Option([single?'单实例':s.role,s.target,source,labels].join(' · '),i));
   }
@@ -82,4 +82,5 @@ export function showEplb(root, data, single) {
   }
   get('worst').onclick=()=>{slider.value=worst;draw()};slider.oninput=draw;
   select.onchange=change;window.addEventListener('resize',draw);change();
+  new ResizeObserver(draw).observe(get('view'));
 }

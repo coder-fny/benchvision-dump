@@ -15,13 +15,6 @@
 </div>
 <script id="bv-copy-script">
 (() => {
-  const button = document.getElementById('bv-copy-metrics');
-  const label = button.querySelector('span');
-  const manual = document.getElementById('bv-copy-manual');
-  const field = document.getElementById('bv-copy-text');
-  const caption = label.textContent;
-  let timer;
-
   const clean = text => text.replace(/\s+/g, ' ').trim();
 
   function collect() {
@@ -74,24 +67,12 @@
     return groups;
   }
 
-  function format(groups) {
+  function format(table, row) {
+    const groups = collect();
     const title = clean(document.querySelector('.bv-heading h1').textContent);
     const lines = [/^[=+@\-]/.test(title) ? 'BenchVision · ' + title : title];
-    const table = document.createElement('table');
-    table.style.cssText = 'border-collapse:collapse;font:14px/1.5 system-ui,sans-serif;color:#203044';
     const width = document.getElementById('bv-client-latency') ? 6 : 5;
     let count = 0;
-    function row(cells, bg, heading = false) {
-      const tr = table.insertRow();
-      for (const [text, span = 1] of cells) {
-        const td = tr.insertCell();
-        td.colSpan = span;
-        td.style.cssText = 'border:1px solid #d6e0e9;padding:6px 12px;white-space:pre-line;background:' +
-          bg + ';font-weight:' + (heading ? '600' : '400');
-        // Spreadsheet clients may interpret external labels as formulas.
-        td.textContent = /^[=+@'"−\-＝＋＠－]/.test(text) ? "'" + text : text;
-      }
-    }
     row([[title, width]], '#deebfc', true);
     for (const group of ['部署配置','压测负载','请求长度','执行结果','吞吐量','请求延迟','缓存与推测解码']) {
       const items = groups.get(group);
@@ -121,7 +102,7 @@
     return {text: lines.join('\n'), html: table.outerHTML, count};
   }
 
-  async function copyMetrics({text, html}) {
+  async function copyPayload({text, html}) {
     const clipboard = navigator.clipboard;
     if (clipboard?.write && window.ClipboardItem) {
       try {
@@ -135,44 +116,65 @@
     await clipboard.writeText(text);
   }
 
-  function closeManual() {
-    manual.hidden = true;
-    field.value = '';
-    button.focus({preventScroll: true});
-  }
+  window.bvBindCopy = function(button, manual, formatPayload) {
+    const label = button.querySelector('span');
+    const field = manual.querySelector('textarea');
+    const caption = label.textContent;
+    let timer;
 
-  manual.querySelector('button').onclick = closeManual;
-  manual.onkeydown = e => { if (e.key === 'Escape') closeManual(); };
-  button.hidden = false;
-  button.onclick = async () => {
-    clearTimeout(timer);
-    label.textContent = caption;
-    manual.hidden = true;
-    const result = format(collect());
-    let copied = false;
-    try {
-      await copyMetrics(result);
-      copied = true;
-    } catch {
-      // Local files and embedded browsers may block the asynchronous clipboard API.
-      field.value = result.text;
-      manual.hidden = false;
-      field.focus({preventScroll: true});
-      field.select();
-      function onCopy(event) {
-        if (!event.clipboardData) return;
-        event.clipboardData.setData('text/plain', result.text);
-        event.clipboardData.setData('text/html', result.html);
-        event.preventDefault();
-      }
-      field.addEventListener('copy', onCopy);
-      try { copied = document.execCommand('copy'); } catch {}
-      finally { field.removeEventListener('copy', onCopy); }
-      if (!copied) return;
-      closeManual();
+    function closeManual() {
+      manual.hidden = true;
+      field.value = '';
+      button.focus({preventScroll: true});
     }
-    label.textContent = '已复制 ' + result.count + ' 项';
-    timer = setTimeout(() => { label.textContent = caption; }, 2000);
+
+    manual.querySelector('button').onclick = closeManual;
+    manual.onkeydown = e => { if (e.key === 'Escape') closeManual(); };
+    button.hidden = false;
+    button.onclick = async () => {
+      clearTimeout(timer);
+      label.textContent = caption;
+      manual.hidden = true;
+      const table = document.createElement('table');
+      table.style.cssText = 'border-collapse:collapse;font:14px/1.5 system-ui,sans-serif;color:#203044';
+      function row(cells, bg, heading = false) {
+        const tr = table.insertRow();
+        for (const [text, span = 1] of cells) {
+          const td = tr.insertCell();
+          td.colSpan = span;
+          td.style.cssText = 'border:1px solid #d6e0e9;padding:6px 12px;white-space:pre-line;background:' +
+            bg + ';font-weight:' + (heading ? '600' : '400');
+          // Spreadsheet clients may interpret external labels as formulas.
+          td.textContent = /^[=+@'"−\-＝＋＠－]/.test(text) ? "'" + text : text;
+        }
+      }
+      const result = formatPayload(table, row);
+      let copied = false;
+      try {
+        await copyPayload(result);
+        copied = true;
+      } catch {
+        // Local files and embedded browsers may block the asynchronous clipboard API.
+        field.value = result.text;
+        manual.hidden = false;
+        field.focus({preventScroll: true});
+        field.select();
+        function onCopy(event) {
+          if (!event.clipboardData) return;
+          event.clipboardData.setData('text/plain', result.text);
+          event.clipboardData.setData('text/html', result.html);
+          event.preventDefault();
+        }
+        field.addEventListener('copy', onCopy);
+        try { copied = document.execCommand('copy'); } catch {}
+        finally { field.removeEventListener('copy', onCopy); }
+        if (!copied) return;
+        closeManual();
+      }
+      label.textContent = '已复制 ' + result.count + ' 项';
+      timer = setTimeout(() => { label.textContent = caption; }, 2000);
+    };
   };
+  window.bvBindCopy(document.getElementById('bv-copy-metrics'), document.getElementById('bv-copy-manual'), format);
 })();
 </script>

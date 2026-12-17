@@ -251,6 +251,8 @@ def normalize(root, config, coverage):
                 seen.add(token)
         worker_audit.append(dict(path=str(path), recognized=good, unparsed=bad))
     runtime = optional("runtime-audit.json")
+    if "run_id" in runtime:
+        check(runtime)
     if runtime.get("estimates", {}).get("enabled") is False:
         for r in records:
             if r["metric"].startswith("estimated_"):

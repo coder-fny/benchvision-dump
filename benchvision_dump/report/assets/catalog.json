@@ -2,7 +2,7 @@
   {
     "id": "preemption",
     "title": "抢占与重计算",
-    "note": "抢占次数与重计算工作量分别记录。抢占不自动等于重计算 token 数；重计算需要目标版本的实际指标或请求事件，本表不虚构通用 vLLM 指标名。",
+    "note": "抢占总次数和每请求平均次数使用独立标尺。重计算量需依据单独的指标或请求事件。",
     "metrics": [
       [
         "num_preemptions_total",
@@ -20,18 +20,42 @@
   },
   {
     "id": "phases",
-    "title": "请求排队与执行耗时",
-    "note": "使用同一测试窗口直方图的 Δsum/Δcount 计算阶段均值。阶段可能包含等待和重叠，不能当作纯设备计算时间；不同阶段的 P99 不相加。",
+    "title": "请求阶段耗时对比",
+    "note": "按各实例同一窗口内的样本计算平均耗时，单位为毫秒。各阶段可能重叠，请勿相加。",
     "metrics": [
       [
         "request_queue_time_seconds",
-        "WAITING 阶段",
+        "排队耗时",
         "histogram",
         "秒"
       ],
       [
         "request_inference_time_seconds",
-        "RUNNING 阶段",
+        "执行耗时",
+        "histogram",
+        "秒"
+      ],
+      [
+        "request_prefill_time_seconds",
+        "Prefill 耗时",
+        "histogram",
+        "秒"
+      ],
+      [
+        "request_decode_time_seconds",
+        "Decode 耗时",
+        "histogram",
+        "秒"
+      ],
+      [
+        "time_to_first_token_seconds",
+        "服务端首 Token 耗时",
+        "histogram",
+        "秒"
+      ],
+      [
+        "e2e_request_latency_seconds",
+        "服务端请求总耗时",
         "histogram",
         "秒"
       ]
@@ -39,9 +63,21 @@
   },
   {
     "id": "prefix",
-    "title": "本地Prefix Cache",
-    "note": "本地前缀缓存与external KV查询/命中不同。只统计同角色、同engine的前后计数差；命中比例=Δhits/Δqueries，零查询不记为0%命中。启用状态来自cache_config_info；快照增量仍需核进程连续性。",
+    "title": "缓存命中率对比",
+    "note": "本地与外部 KV 分别按各自的查询 token 数计算。P 总命中率包含两种来源，仅在 P 侧展示。",
     "metrics": [
+      [
+        "external_prefix_cache_queries_total",
+        "外部 KV 查询 token",
+        "counter",
+        "token"
+      ],
+      [
+        "external_prefix_cache_hits_total",
+        "外部 KV 命中 token",
+        "counter",
+        "token"
+      ],
       [
         "prefix_cache_queries_total",
         "本地缓存查询token",

@@ -29,7 +29,6 @@
  #capture-panel .capture-box>.tools:first-child::before{top:25px}
  #capture-panel h2{font-size:17px}
  #cap-filter{width:100%}
- #capture-panel .capture-box+.capture-box h2{flex-basis:100%}
  #capture-panel .tools select{flex:1 1 100px;min-width:0}
 }
 
@@ -40,44 +39,94 @@ main #capture-panel .capture-box{
   border-top:2px solid color-mix(in srgb,var(--band) 65%,var(--border));
   border-radius:10px;min-width:0;
 }
-main #capture-panel .capture-box+.capture-box{--band:#0b9289;margin-top:18px}
 main #capture-panel .capture-box>.tools:first-child{
   margin:0;border-radius:8px 8px 0 0;border-top:0;
   border-bottom:1px solid color-mix(in srgb,var(--band) 20%,var(--border));
 }
 main #capture-panel #cap-groups{padding:5px 10px 6px;overflow-wrap:anywhere}
 main #capture-panel #cap-groups details:last-child{border-bottom:0}
-main #capture-panel .plot-body{padding:10px 16px 14px;overflow-wrap:anywhere}
 @media(max-width:600px){
   main #capture-panel #cap-groups{padding:4px}
-  main #capture-panel .plot-body{padding:7px 10px 12px}
-  main #capture-panel .plot-body .tools{gap:8px;font-size:13px}
 }
-#capture-panel canvas{width:100%;height:204px;display:block;cursor:crosshair}
-#capture-panel output{font-variant-numeric:tabular-nums;color:var(--blue)}
-#capture-panel output[data-role="D"]{color:var(--orange)}
-#capture-panel input[type=range]{flex:1;min-width:70px;accent-color:var(--blue)}
+#capture-panel .cap-launch{margin:10px 0;padding:12px;border-radius:8px;background:var(--muted)}
+#capture-panel .cap-launch header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px}
+#capture-panel .cap-launch header strong{margin-right:auto}
+#capture-panel .cap-launch pre{max-height:330px;overflow:auto;background:var(--background);padding:12px;margin:8px 0 0;font:12px/1.65 ui-monospace,monospace;border-radius:6px;white-space:pre-wrap;overflow-wrap:anywhere}
+#capture-panel .cap-launch small{color:var(--muted-foreground)}
 </style>
 <section id="capture-panel">
 <div class="capture-box">
-<div class="tools"><h2>静态参数与采集质量</h2><b id="cap-status"></b><input id="cap-filter" type="search" placeholder="搜索参数、值或实例" aria-label="搜索静态参数"></div>
+<div class="tools"><h2>静态参数与采集质量</h2><b id="cap-status"></b><button type="button" id="cap-copy" title="包含折叠和搜索隐藏的参数，不含启动脚本" hidden><span role="status" aria-live="polite">复制全部参数</span></button><input id="cap-filter" type="search" placeholder="搜索参数、值或实例" aria-label="搜索静态参数"></div>
+<div id="cap-copy-manual" hidden>
+  <label for="cap-copy-text">浏览器未允许自动复制。请按 Ctrl+C 或 ⌘C 复制选中内容。</label>
+  <button type="button">关闭</button>
+  <textarea id="cap-copy-text" readonly rows="5" wrap="off"></textarea>
+</div>
 <div id="cap-groups"></div>
-</div>
-<div class="capture-box">
-<div class="tools"><h2>实例时序</h2><select id="cap-engine" aria-label="实例与 Engine"></select>
-<select id="cap-key" aria-label="指标"><option value="num_requests_running">运行请求</option><option value="num_requests_waiting">等待请求</option><option value="kv_cache_usage_perc">KV Cache 使用率</option></select></div>
-<div class="plot-body"><canvas id="cap-plot"></canvas><output id="cap-value"></output>
-<div class="tools">起点<input type="range" aria-label="起点" id="cap-from">终点<input type="range" aria-label="终点" id="cap-to"><button id="cap-reset">完整时段</button></div>
-<small>横轴为采集开始后的时间（秒或分:秒），含预热和收尾。缺测处断开，缩放仅影响本图。静态参数仅列出可核实的选定字段。</small>
-</div>
 </div>
 </section>
 <script>
 document.addEventListener('DOMContentLoaded',()=>{
- const {groups,status,interval}=OFFLINE_DATA;
+ const {groups,status,scripts={}}=OFFLINE_DATA;
  const $=id=>document.getElementById('cap-'+id);
- const frames=JSON.parse(document.getElementById('pd-data').textContent);
  $('status').textContent=({capture_complete:'采集完成',captured_with_observability_gaps:'采集存在缺项',capture_error:'采集异常'})[status]||status;
+ const displayValue=val=>typeof val==='object'?JSON.stringify(val):String(val);
+ function staticParameters(table,row){
+   const title='静态参数与采集质量 · '+$('status').textContent;
+   const lines=[title];
+   let count=0;
+   row([[title,2]],'#deebfc',true);
+   for(const [name,values] of groups){
+     const entries=Object.entries(values);
+     if(!entries.length)continue;
+     lines.push('','【'+name+'】');
+     row([[name,2]],'#e9f2ff',true);
+     entries.forEach(([key,val],i)=>{
+       const value=displayValue(val);
+       lines.push(key+'：'+value.replace(/\r?\n/g,'\n  '));
+       row([[key+'：'],[value]],i%2?'#f7f9fc':'#ffffff');
+     });
+     count+=entries.length;
+   }
+   return {text:lines.join('\n'),html:table.outerHTML,count};
+ }
+ if(groups.some(([,values])=>Object.keys(values).length)){
+   window.bvBindCopy?.($('copy'),$('copy-manual'),staticParameters);
+ }
+ function launchBlock(script){
+   const panel=document.createElement('div'), header=document.createElement('header');
+   const title=document.createElement('strong'), note=document.createElement('small');
+   const copy=document.createElement('button'), save=document.createElement('button');
+   const pre=document.createElement('pre');
+   panel.className='cap-launch';
+   title.textContent=script.name[0]+' 侧启动脚本 · '+script.source+'还原';
+   note.textContent='只包含选定的参数和环境变量。原脚本中的准备步骤和凭证未还原，使用前请核对。';
+   pre.textContent=script.code;
+   copy.type=save.type='button';
+   copy.textContent='复制脚本';
+   save.textContent='下载 .sh';
+   copy.onclick=async()=>{
+     let copied=false;
+     try{await navigator.clipboard.writeText(script.code);copied=true;}
+     catch{
+       const range=document.createRange(),selection=window.getSelection();
+       range.selectNodeContents(pre);
+       selection.removeAllRanges();selection.addRange(range);
+       try{copied=document.execCommand('copy');}catch{}
+       if(copied)selection.removeAllRanges();
+     }
+     copy.textContent=copied?'已复制':'已选中，请手动复制';
+     setTimeout(()=>{copy.textContent='复制脚本'},2000);
+   };
+   save.onclick=()=>{
+     const a=document.createElement('a');
+     const url=URL.createObjectURL(new Blob([script.code],{type:'text/plain;charset=utf-8'}));
+     a.href=url;a.download=script.name;
+     document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+   };
+   header.append(title,copy,save);panel.append(header,note,pre);
+   return panel;
+ }
  function render(){
    const q=$('filter').value.trim().toLowerCase(), host=$('groups');
    host.replaceChildren();
@@ -85,63 +134,19 @@ document.addEventListener('DOMContentLoaded',()=>{
      const d=document.createElement('details'), s=document.createElement('summary'), list=document.createElement('dl');
      s.textContent=name; d.open=!!q||name===groups[0][0]; d.append(s,list);
      for(const [key,val] of Object.entries(values)){
-       const v=typeof val==='object'?JSON.stringify(val):String(val);
+       const v=displayValue(val);
        if(!(name+' '+key+' '+v).toLowerCase().includes(q)) continue;
        const a=document.createElement('dt'),b=document.createElement('dd');
        a.textContent=key;b.textContent=v;list.append(a,b);
      }
-     if(list.childElementCount)host.append(d);
+     const script=scripts[name];
+     const show=script && (name+' '+script.name[0]+' 侧启动脚本 '+script.code).toLowerCase().includes(q);
+     if(show)d.insertBefore(launchBlock(script),list);
+     if(!list.childElementCount)list.remove();
+     if(show||list.childElementCount)host.append(d);
    }
    if(!host.childElementCount)host.textContent='没有匹配的参数';
  }
  render();$('filter').oninput=render;
- const engine=$('engine'),key=$('key'),lo=$('from'),hi=$('to'),plot=$('plot');
- for(const role of ['P','D'])for(const id of Object.keys(frames[0][role]))engine.add(new Option(role+' · '+id,role+id));
- const last=frames.length-1;
- lo.min=0;lo.max=last-1;hi.min=1;hi.max=last;
- function draw(pointer){
-   const a=+lo.value,b=+hi.value,percent=key.value==='kv_cache_usage_perc';
-   const vals=frames.slice(a,b+1).map(f=>f[engine.value[0]][engine.value.slice(1)][key.value]);
-   const w=plot.clientWidth,h=204,ratio=window.devicePixelRatio||1;
-   plot.width=w*ratio;plot.height=h*ratio;
-   const c=plot.getContext('2d');c.scale(ratio,ratio);
-   const max=percent?1:vals.reduce((m,v)=>Math.max(m,v??0),1);
-   const x=i=>46+(frames[i].t-frames[a].t)/(frames[b].t-frames[a].t)*(w-82);
-   const y=v=>166-146*v/max;
-   const fmt=v=>Number.isFinite(v)?(percent?(v*100).toFixed(1)+'%':v.toLocaleString('en-US',{maximumFractionDigits:2})):'缺测';
-   c.font='12px system-ui';c.fillStyle=getComputedStyle(plot).color;
-   c.strokeStyle='#8796ae33';
-   for(let j=0;j<=4;j++){
-     const v=max*j/4;c.fillText(fmt(v),0,y(v)+4,43);
-     c.beginPath();c.moveTo(46,y(v));c.lineTo(w-36,y(v));c.stroke();
-   }
-   $('value').dataset.role=engine.value[0];
-   c.textAlign='center';c.strokeStyle=c.fillStyle=getComputedStyle($('value')).color;c.lineWidth=2;
-   let selected=b,dist=Infinity;
-   vals.forEach((v,j)=>{
-     const i=a+j,p=x(i),delta=Math.abs(p-pointer);
-     if(delta<dist){dist=delta;selected=i;}
-     if(i===a||i===b){
-       const span=(frames[b].t-frames[a].t)*60;
-       c.fillText(bvDisplay.elapsed(frames[i].t*60,span,interval/1000)+(span>=60?'':'s'),p,190);
-     }
-     if(!Number.isFinite(v))return;
-     const connected=j&&Number.isFinite(vals[j-1])&&(frames[i].t-frames[i-1].t)*60000<=interval*1.5;
-     if(connected){
-       c.beginPath();c.moveTo(x(i-1),y(vals[j-1]));c.lineTo(p,y(v));c.stroke();
-     }
-     if(!connected||vals.length*8<w-82){
-       c.beginPath();c.arc(p,y(v),2.5,0,Math.PI*2);c.fill();
-     }
-   });
-   c.fillRect(x(selected),14,1,155);
-   $('value').textContent=frames[selected].time+'  ·  '+key.selectedOptions[0].text+'  '+fmt(vals[selected-a]);
- }
- lo.oninput=()=>{if(+lo.value>=+hi.value)hi.value=+lo.value+1;draw()};
- hi.oninput=()=>{if(+hi.value<=+lo.value)lo.value=+hi.value-1;draw()};
- engine.onchange=key.onchange=()=>draw();
- plot.onpointermove=e=>draw(e.offsetX);
- $('reset').onclick=()=>{lo.value=0;hi.value=last;draw()};
- $('reset').onclick();window.addEventListener('resize',()=>draw());
 });
 </script>

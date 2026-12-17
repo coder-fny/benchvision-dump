@@ -113,6 +113,9 @@ def start(argv, target: dict) -> None:
     _state["pid"] = os.getpid()
     _state["persisted"] = False
 
+    # Explicit opt-in only. Never add shell source to /_perf_meta or the JSON archive.
+    script_path = os.environ.get("BMV_OBS_LAUNCH_SCRIPT")
+
     def _persist_when_ready() -> None:
         """Persist the session once the engine serves."""
         try:
@@ -120,6 +123,13 @@ def start(argv, target: dict) -> None:
         except Exception:
             return  # unwritable home: never break the server
         _state["persisted"] = True
+        if script_path:
+            try:
+                from .launch_scripts import snapshot
+                snapshot(script_path, config.home_dir()/"launch-scripts"/(sid+".sh"))
+            except (OSError, RuntimeError, ValueError) as exc:
+                import sys
+                print(f"[bvd] 启动脚本未保存（{type(exc).__name__}）", file=sys.stderr)
     try:
         from .. import perfmeta
 

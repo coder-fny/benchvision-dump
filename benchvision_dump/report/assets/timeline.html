@@ -1,0 +1,134 @@
+<style>
+#bv-timeline{--teal:light-dark(#087d77,#5dd9c8);--tint:color-mix(in srgb,var(--teal) 8%,var(--background));--edge:color-mix(in srgb,var(--teal) 32%,var(--border));font-size:14px;font-variant-numeric:tabular-nums;border-radius:12px;background:var(--background);border:1px solid var(--edge);border-top:2px solid var(--teal);margin:18px 0;min-width:0;scroll-margin:12px}
+#bv-timeline *{box-sizing:border-box}
+#bv-timeline :is(button,select,input){font:inherit;color:inherit;accent-color:var(--teal)}
+#bv-timeline :is(button,select,input[type=search]){cursor:pointer;background:var(--background);border:1px solid var(--border);padding:5px 10px;border-radius:7px;max-width:100%;min-height:33px}
+#bv-timeline button{line-height:1.4}
+#bv-timeline :is(button,select):not(:disabled):hover{border-color:var(--teal)}
+#bv-timeline :disabled{opacity:.55;cursor:default}
+#bv-timeline :is(button,select,input,[tabindex]):focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+#bv-timeline [hidden]{display:none!important}
+#bv-timeline .bt-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+#bv-timeline .bt-head{background:var(--tint);padding:12px 18px;border-radius:10px 10px 0 0;border-bottom:1px solid var(--edge)}
+#bv-timeline h2{font-size:19px;font-weight:600;margin:0;display:flex;align-items:center;gap:10px}
+#bv-timeline h2:before{content:"";display:block;width:4px;height:22px;border-radius:3px;background:var(--teal)}
+#bv-timeline .bt-head span{color:var(--muted-foreground);font-size:13px;margin-right:auto}
+#bv-timeline .bt-body{padding:16px 20px}
+#bv-timeline .bt-pills{gap:4px;margin-right:auto}
+#bv-timeline .bt-pills button{border-color:transparent;font-weight:500}
+#bv-timeline .bt-pills button[aria-pressed=true]{background:var(--tint);color:var(--teal);border-color:var(--edge);font-weight:600}
+#bv-timeline #bt-metrics{background:var(--teal);color:light-dark(white,#102320);border-color:transparent}
+#bv-timeline .bt-tools{font-size:13px;margin:13px 0 0;border-bottom:1px solid var(--border);padding-bottom:14px}
+#bv-timeline .bt-tools label{display:flex;align-items:center;gap:7px;min-width:0}
+#bv-timeline .bt-tools select{padding:4px 7px}
+#bv-timeline #bt-picker{border:1px solid var(--edge);background:var(--tint);padding:12px;border-radius:9px;margin-top:12px}
+#bv-timeline #bt-picker input[type=search]{min-width:0;flex:1;cursor:text}
+#bv-timeline #bt-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(208px,100%),1fr));gap:5px 14px;max-height:285px;overflow:auto;margin-top:10px}
+#bv-timeline #bt-options label{display:flex;align-items:center;font-size:13px;gap:6px;padding:4px 0;overflow-wrap:anywhere}
+#bv-timeline #bt-options input{flex:none}
+#bv-timeline #bt-options small{color:var(--muted-foreground);font-size:11px}
+#bv-timeline #bt-legend{gap:5px 14px;margin:10px 0 5px;max-height:125px;overflow:auto}
+#bv-timeline #bt-legend button{display:flex;align-items:center;gap:6px;font-size:13px;border:0;padding:2px;min-height:26px;overflow-wrap:anywhere;text-align:left}
+#bv-timeline #bt-legend button[aria-pressed=false]{opacity:.5;text-decoration:line-through}
+#bv-timeline .bt-mark{display:inline-block;border-top:3px solid var(--color);width:19px;flex:none}
+#bv-timeline .bt-dash{border-top-style:dashed}
+#bv-timeline #bt-plots{position:relative;user-select:none;touch-action:pan-y;cursor:crosshair;min-width:0}
+#bv-timeline svg{display:block;width:100%;overflow:visible;font:12px system-ui,sans-serif;color:var(--muted-foreground)}
+#bv-timeline .bt-tip{pointer-events:none;position:absolute;z-index:2;background:var(--background);border:1px solid var(--border);border-radius:8px;padding:9px 13px;box-shadow:0 4px 18px #11223a1a;font-size:12px;max-width:min(300px,90%);overflow-wrap:anywhere}
+#bv-timeline .bt-tip div{display:flex;align-items:center;gap:8px}
+#bv-timeline .bt-tip b{margin-left:auto;white-space:nowrap}
+#bv-timeline .bt-brush{position:relative;margin:4px 0 12px;height:46px;background:var(--muted);border-radius:6px}
+#bv-timeline .bt-brush canvas{width:100%;height:100%}
+#bv-timeline #bt-shade{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--teal) 12%,transparent);border:1px solid var(--teal);border-radius:4px;cursor:grab;touch-action:none}
+#bv-timeline .bt-brush input{position:absolute;inset:0;margin:0;width:100%;height:100%;appearance:none;pointer-events:none;background:transparent}
+#bv-timeline .bt-brush input::-webkit-slider-thumb{appearance:none;background:var(--teal);width:11px;height:30px;border:2px solid var(--background);box-shadow:0 0 0 1px var(--teal);border-radius:4px;pointer-events:auto;cursor:ew-resize}
+#bv-timeline .bt-brush input::-moz-range-thumb{background:var(--teal);width:10px;height:28px;border:2px solid var(--background);border-radius:4px;pointer-events:auto;cursor:ew-resize}
+#bv-timeline .bt-note{font-size:12px;color:var(--muted-foreground);margin:6px 0;overflow-wrap:anywhere}
+#bv-timeline #bt-notice{border-left:3px solid var(--teal);padding:6px 10px;background:var(--tint);font-size:13px}
+#bv-timeline .bt-check{border-top:1px solid var(--border);padding-top:12px;margin-top:12px}
+#bv-timeline #bt-clock{font-weight:600;color:var(--teal)}
+#bv-timeline #bt-index{margin-right:auto;font-size:12px;color:var(--muted-foreground)}
+#bv-timeline .bt-check button{font-size:12px;padding:3px 9px;min-height:29px}
+#bv-timeline #bt-values{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(166px,100%),1fr));gap:8px;margin:10px 0;max-height:230px;overflow:auto}
+#bv-timeline #bt-values>div{padding:8px 12px;border:1px solid var(--border);border-radius:8px;min-width:0}
+#bv-timeline #bt-values span{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere;font-size:12px;color:var(--muted-foreground)}
+#bv-timeline #bt-values strong{display:block;font-weight:600;font-size:18px;overflow-wrap:anywhere}
+#bv-timeline .bt-empty{padding:44px 12px;text-align:center;color:var(--muted-foreground)}
+#bv-timeline:is(:fullscreen,.bt-wide){width:100%;height:100%;margin:0;border-radius:0;overflow:auto}
+#bv-timeline.bt-wide{position:fixed;inset:0;z-index:10000}
+body:has(#bv-timeline.bt-wide){overflow:hidden}
+#bt-samples{margin:12px 0 0;border-top:1px solid var(--border);padding-top:12px;scroll-margin-top:16px}
+#bt-samples>summary{cursor:pointer;font-weight:600}
+#bt-samples .table-responsive{overflow:auto;max-height:350px}
+#bt-samples :is(td,th){white-space:nowrap;text-align:right;padding:7px 10px;font-size:13px}
+#bt-samples :is(td,th):first-child{text-align:left}
+#bt-samples th{position:sticky;top:0;background:var(--muted)}
+@media(max-width:720px){
+ #bv-timeline .bt-body,#bv-timeline .bt-head{padding:11px}
+ #bv-timeline .bt-head span{order:3;width:100%}
+ #bv-timeline h2{margin-right:auto;font-size:17px}
+ #bv-timeline .bt-row{gap:6px}
+ #bv-timeline :is(button,select){padding:4px 7px;font-size:12px}
+ #bv-timeline #bt-values{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #bv-timeline .bt-tip{display:none}
+ #bv-timeline .bt-check b{display:none}
+ #bv-timeline #bt-index{font-size:11px}
+ #bv-timeline .bt-check button{padding:3px 7px}
+ #bv-timeline #bt-values>div{padding:6px 8px}
+ #bv-timeline #bt-values strong{font-size:15px}
+ #bv-timeline .bt-mark{width:13px}
+}
+</style>
+<section id="bv-timeline" aria-label="综合时序分析" hidden>
+  <div class="bt-head bt-row"><h2>综合时序分析</h2><span id="bt-summary"></span><button type="button" id="bt-full">⛶　全屏</button></div>
+  <div class="bt-body">
+    <div class="bt-row">
+      <div class="bt-pills bt-row" id="bt-presets" aria-label="快捷分析"></div>
+      <button type="button" id="bt-metrics" aria-expanded="false">＋ 选择指标</button>
+      <button type="button" id="bt-reset">恢复默认</button>
+    </div>
+    <div class="bt-tools bt-row">
+      <label>模式<select id="bt-mode"><option value="overlay">单图叠加</option><option value="linked">多图联动</option></select></label>
+      <label>角色<select id="bt-role"></select></label>
+      <label>对比维度<select id="bt-level"><option value="role">按角色汇总</option><option value="instance">按实例</option><option value="engine">按 Engine</option></select></label>
+      <button type="button" id="bt-instances" aria-expanded="false">实例</button>
+      <button type="button" id="bt-engines" aria-expanded="false">Engine</button>
+      <label>窗口<select id="bt-window"><option value="activity">观测活动窗口</option><option value="full">完整采集窗口</option><option value="custom" disabled>自定义区间</option></select></label>
+    </div>
+    <div id="bt-picker" hidden>
+      <div class="bt-row"><input id="bt-search" type="search" placeholder="搜索" aria-label="搜索筛选项">
+        <button id="bt-all" type="button">全选</button><button id="bt-none" type="button">清空</button><button id="bt-done" type="button">完成</button></div>
+      <div id="bt-options"></div>
+    </div>
+    <div class="bt-row" id="bt-legend"></div>
+    <p class="bt-note" id="bt-notice" hidden></p>
+    <div id="bt-plots" tabindex="0" role="group" aria-label="时间曲线，左右键逐点查看，回车锁定或解锁"></div>
+    <div class="bt-brush"><canvas id="bt-mini" aria-hidden="true"></canvas><div id="bt-shade"></div>
+      <input type="range" id="bt-left" aria-label="窗口起点"><input type="range" id="bt-right" aria-label="窗口终点">
+    </div>
+    <div class="bt-row bt-note"><span id="bt-range"></span><span>拖动两端缩放 · 拖动选区平移 · 点击曲线锁定时间</span></div>
+    <div class="bt-row bt-check"><b>采样点</b><span id="bt-clock"></span><span id="bt-index"></span>
+      <button id="bt-prev" type="button" aria-label="上一个采样点">◀</button>
+      <button id="bt-next" type="button" aria-label="下一个采样点">▶</button>
+      <button id="bt-lock" type="button">锁定</button>
+    </div>
+    <div id="bt-values"></div>
+    <p id="bt-note" class="bt-note"></p>
+    <details id="bt-samples">
+      <summary>逐 Engine 采样明细</summary>
+      <p id="bt-stamp" class="bt-note"></p>
+      <div class="table-responsive"><table class="table">
+        <thead><tr><th>角色 / Engine</th><th>运行</th><th>等待</th><th>capacity</th><th>deferred</th>
+        <th>KV 使用率</th><th>外部 KV 累计查询</th><th>外部 KV 累计命中</th></tr></thead>
+        <tbody id="bt-rows"></tbody>
+      </table></div>
+      <p class="bt-note">外部 KV 按 token 计数。缺测显示为 —。此处保留选中实例的采样原值，切换汇总维度不会合并行。</p>
+    </details>
+  </div>
+</section>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const options = {{OPTIONS}};
+  {{LOGIC}}
+});
+</script>

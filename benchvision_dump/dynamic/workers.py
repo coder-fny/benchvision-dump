@@ -7,7 +7,8 @@ import re
 from .metrics import dumps
 
 _TRANSFER = re.compile(
-    r'Worker_DP(\d+)(?:_TP(\d+))?_EP(\d+).*?INFO (\d\d-\d\d \d\d:\d\d:\d\d).*?'
+    # vLLM omits singleton parallel dimensions, including DP when DP size is one.
+    r'Worker(?:_DP(\d+))?(?:_PP\d+)?(?:_PCP\d+)?(?:_TP(\d+))?(?:_DCP\d+)?_EP(\d+).*?INFO (\d\d-\d\d \d\d:\d\d:\d\d).*?'
     r'KV cache transfer for requests (\[.*?\]) took ([\d.]+) ms \((\d+) ranges, (\d+) bytes\)'
     r'.*?local_ip (\S+) local_device_id (\d+) remote_session_id (\S+)')
 _TAGS = {"error": r'\b(ERROR|CRITICAL|FATAL)\b|Traceback \(most recent call last\)',
@@ -42,7 +43,7 @@ def transfer(text, source):
     if source.get("year") and source.get("utc_offset_minutes") is not None:
         ts = datetime.fromisoformat(str(source["year"])+"-"+match[4]).replace(tzinfo=timezone.utc)
         epoch = int(ts.timestamp()*1000-source["utc_offset_minutes"]*60000)
-    return dict(status="success_api_event", dp=int(match[1]), tp=int(match[2]) if match[2] else None,
+    return dict(status="success_api_event", dp=int(match[1] or 0), tp=int(match[2]) if match[2] else None,
                 ep=int(match[3]), timestamp_raw=match[4], timestamp_epoch_ms=epoch, request_ids=ids,
                 duration_ms=float(match[6]), ranges=int(match[7]), logical_bytes=int(match[8]),
                 local_ip=match[9], local_device_id=int(match[10]), remote_session_id=match[11])

@@ -7,7 +7,7 @@ import re
 
 from ..dynamic.metrics import number
 from . import overview, panels, server
-from .charts import charts, inline, template, total
+from .charts import completions, inline, template, total
 from .normalize import ASSETS, normalize
 
 BASE = ASSETS.parents[1]
@@ -119,6 +119,50 @@ def request_block(rows):
     return template("requests.html", COUNT=str(len(data)), REQUESTS=inline(data))
 
 
+def timeline_block(config, eplb, rates, bonus=False):
+    """Include only EPLB samples joined to actual scrape slots, never log ordinals."""
+    aligned = []
+    for series in eplb.get("series", []):
+        if series.get("source") != "metrics":
+            continue
+        points = [{k: v for k, v in point.items() if k in
+                   ("slot", "current_mean", "current_max", "update_mean", "update_max", "balancedness")}
+                  for point in series["points"] if type(point.get("slot")) is int]
+        if points:
+            aligned.append(dict(target=series["target"], role=series["role"], points=points,
+                                labels=series.get("labels", [])))
+    options = dict(interval=config.get("interval_ms", 1000), single=config.get("scenario_kind") == "single",
+                   rates=rates, bonus=bonus, experts=aligned)
+    return template("timeline.html", OPTIONS=inline(options),
+                    LOGIC=(ASSETS/"timeline.js").read_text(encoding="utf-8"))
+
+
+def eplb_section(data, config, audit, instances):
+    if data["series"]:
+        return (text("eplb-panel.html")+"<script>\n(()=>{\n"+text("eplb-view.mjs").replace("export function", "function")
+                   + '\nshowEplb(document.getElementById("eplb"),'+inline(data) +
+                   ','+inline(config.get("scenario_kind") == "single")
+                   + ');\n})();\n</script>')
+    enabled = (audit.get("eplb") or {}).get("enabled")
+    args = [inst.get("launch_argv") or [] for inst in instances]
+    if enabled is None and any("--enable-eplb" in argv for argv in args if isinstance(argv, list)):
+        enabled = True
+    if enabled is False:
+        status = "未启用"
+        note = ("本轮服务未启用 EPLB。对支持该功能的 MoE 模型，可在已有专家并行配置上添加 "
+                "<code>--enable-eplb --eplb-config.log_balancedness true</code>，重启服务后重新压测。"
+                "均衡度日志会增加通信开销，建议仅在诊断时开启。")
+    else:
+        status = "已启用，未采集到有效样本" if enabled is True else "未采集到数据，启用状态未知"
+        note = ("请核对服务启动参数、均衡度日志开关和采样间隔。检查各实例的 <code>/metrics</code> "
+                "是否暴露 <code>eplb:expert_load:balancedness</code> 或 <code>eplb:expert_hotness:*</code>。"
+                "若使用日志采集，请检查 <code>capture.eplb_logs</code> 路径和实例映射，确认压测期间新增了 EPLB 记录。")
+    warnings = " · ".join(data.get("warnings", []))
+    return ('<section class="server-metric-section" id="eplb">'
+            f'<h3>EPLB · 专家负载均衡度 · {status}</h3><p id="ep-info">{note}</p>'
+            + (f'<p id="ep-warning">{escape(warnings)}</p>' if warnings else "") + '</section>')
+
+
 def render(root):
     root = Path(root)
     config = json.loads((root/"collector-input.json").read_bytes())
@@ -128,12 +172,7 @@ def render(root):
     workload = overview.inputs(summary["client_summary"], record.get("workload") or {}, config,
                                record.get("instances") or [], samples)
     eplb = panels.eplb(root, config, frames)
-    section = ""
-    if eplb["series"] or eplb["warnings"] or config.get("eplb_logs"):
-        section = (text("eplb-panel.html")+"<script>\n(()=>{\n"+text("eplb-view.mjs").replace("export function", "function")
-                   + '\nshowEplb(document.getElementById("eplb"),'+inline(eplb) +
-                   ','+inline(config.get("scenario_kind") == "single")
-                   + ');\n})();\n</script>')
+    section = eplb_section(eplb, config, metrics["runtime_audit"], record.get("instances") or [])
     source = "本轮本地采集目录"
     contract = dict(run_id=config["run_id"], source=source, template_version="1.5.0", generator="BenchVision Python",
                     asset_sha256={p.name: hashlib.sha256(p.read_bytes()).hexdigest()
@@ -143,17 +182,22 @@ def render(root):
     title = summary["title"]
     if model != overview.MISSING and title == "BenchVision · "+str(record.get("topology", "")).split(" · ")[0]:
         title = "BenchVision · "+model
+    rates = {}
+    completions(frames, [role for role in ("P", "D") if frames[0][role]], rates)
+    bonus = (summary.get("spec_acceptance_definition") or {}).get("includes_bonus_token") is True
+    timeline = timeline_block(config, eplb, rates, bonus)
     page = template("template.html", TITLE=escape(summary["title"]), HEADER_TITLE=overview.heading(title),
                     START=escape(frames[0]["time"]), STYLES=text("report-style.html")+text("overview-style.html"),
                     VIEW=text("report-view.mjs").replace("export function", "function"), NOTICE=notice(summary["acceptance_policy"]),
                     KIND=escape(summary["data_kind"]), SCENARIO=escape(summary["scenario_kind"]), ID=escape(config["run_id"]),
                     CONTEXT=escape(summary["context"]), KPIS=workload+kpis(summary, metrics["records"]), COUNT=str(len(summary["requests"])),
-                    PANEL=text("panel.html").replace("OFFLINE_DATA", inline(info)),
+                    TIMELINE=timeline, PANEL=text("panel.html").replace("OFFLINE_DATA", inline(info)),
                     ORIGIN="模拟数据 · 不是真实测试" if summary["data_kind"] == "simulated" else "真实历史数据",
                     EVIDENCE=escape(summary["evidence_note"]), SUBTITLE=escape(summary["subtitle"]), FACTS="", SOURCE=source,
-                    RENDERER=(ASSETS/"charts.js").read_text(encoding="utf-8"), SERVER=server.sections(metrics, frames, summary, section),
+                    DATA=inline(frames), SERVER=server.sections(metrics, frames, summary, section),
                     REQUEST_BLOCK=request_block(summary["requests"]), CONTRACT=escape(json.dumps(contract, ensure_ascii=False, indent=2)),
-                    POLICY=inline(dict(acceptance_policy=summary["acceptance_policy"])), **charts(frames))
+                    COMPARISONS=(ASSETS/"comparisons.js").read_text(encoding="utf-8"),
+                    POLICY=inline(dict(acceptance_policy=summary["acceptance_policy"])))
     dest = root/"report/report.html"
     temp = dest.with_suffix(".tmp")
     temp.write_text(page, encoding="utf-8")

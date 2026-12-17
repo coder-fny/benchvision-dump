@@ -177,7 +177,7 @@ def inputs(client, workload, config, instances, samples):
     items.append(("输入输出比", ratio, f"实测平均长度比 · {len(pairs)} 条配对样本" if pairs else "无配对样本"))
     detail = ""
     if any(v is not None for series in samples for v in series):
-        detail = ('<details class="bv-lengths"><summary>查看长度分布</summary><div>'
+        detail = ('<details id="bv-lengths" class="bv-lengths"><summary>查看长度分布</summary><div>'
                   + "".join(plots) + '</div><p>按客户端记录的有效请求长度分箱，排除已知失败和缺失值。'
                   '每侧占比以该侧有效样本数为分母。输入输出比仅使用同一请求的成对数据。</p></details>')
     return section("inputs", "输入指标 · 部署与压测配置", cards(items)+detail)

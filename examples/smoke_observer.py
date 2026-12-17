@@ -61,6 +61,10 @@ def test(tmp):
     worker = tmp/'eplb.log'
     worker.touch()
     config['capture']['eplb_logs']=[dict(target_id='P0',path=str(worker))]
+    for target in config['capture']['targets']:
+        script = tmp/(target['target_id']+'.sh')
+        script.write_text('#!/bin/bash\n# PRIVATE_ORIGINAL_'+target['target_id']+'\n')
+        target['launch_script']=str(script)
     path=tmp/'config.json'
     path.write_text(json.dumps(config))
     env=dict(os.environ,no_proxy='127.0.0.1',NO_PROXY='127.0.0.1',BMV_HOME=str(tmp/'home'),BMV_OBSERVER_CONFIG=str(path),
@@ -92,10 +96,13 @@ data=dict(model_id='Demo-32B',duration=2.2,num_prompts=3,completed=3,failed=0,
         print((run/'report-build.log').read_text()[-1200:])
     html=report.read_text()
     archive=json.loads((tmp/'home/runs'/f'{run.name}.json').read_text())
+    client_env = json.loads((run/'benchvision.json').read_text())['environment']
+    assert client_env and archive['environments'][archive['benchmark_environment_ref']] == client_env
+    assert 'BenchVision · 客户端环境' not in html
     assert archive['validity']=='ok'
     assert archive['id']==run.name and len(archive['server']['instances'])==2
     for value in [run.name,'capture_complete','demo-commit','HCCL_BUFFSIZE','random_input_len',
-                  'tensor-parallel-size','cap-plot','模拟 P/D','service-prefill','service-decode']:
+                  'tensor-parallel-size','bt-samples','模拟 P/D','service-prefill','service-decode']:
         assert value in html,value
     assert 'SECRET_TEST' not in html and str(tmp) not in html
     eplb=json.loads((report.parent/'eplb.json').read_text())
@@ -106,9 +113,21 @@ data=dict(model_id='Demo-32B',duration=2.2,num_prompts=3,completed=3,failed=0,
     assert 'id="bv-summary"' not in html and 'id="eplb"' in html
     assert html.index('服务端专项指标') < html.index('专家负载均衡度') < html.index('id="server-estimates"')
     # Check the browser hooks in the final offline HTML.
-    assert html.count('class="capture-box"') == 2
-    for hook in ('bvDisplay.titlebar(', 'bvDisplay.axis(', 'bvDisplay.snapshotTick(',
-                 'bvDisplay.group(', 'bvDisplay.stamp(', 'bvDisplay.duration('):
+    assert html.count('id="cap-copy"') == 1 and '复制全部参数' in html
+    assert html.count('class="capture-box"') == 1
+    assert '"P / P0",' not in html and '"D / D0",' not in html
+    assert "BenchVision · prefill #" in html and "BenchVision · decode #" in html
+    assert 'PRIVATE_ORIGINAL_' not in html
+    for key in ('P0','D0'):
+        assert (run/'launch-scripts/source'/(key+'.sh')).read_bytes() == (tmp/(key+'.sh')).read_bytes()
+        script, = (report.parent/'launch-scripts').glob(key[0]+'-server-*.sh')
+        assert 'vllm serve' in script.read_text() and 'SECRET_TEST' not in script.read_text()
+    assert html.count('id="bv-timeline"') == 1
+    assert html.index('静态参数与采集质量') < html.index('id="bv-timeline"') < html.index('id="server-metrics"')
+    assert '多图联动' in html and '逐 Engine 采样明细' in html
+    assert '原始时序图与采样明细' not in html and 'id="cap-plot"' not in html
+    for hook in ('bvDisplay.snapshotTick(',
+                 'bvDisplay.group(', 'bvDisplay.duration('):
         assert hook in html, hook
     assert 'bv-wide' not in html
     shutil.copy(report,'sample.html')

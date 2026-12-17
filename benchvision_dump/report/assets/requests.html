@@ -1,7 +1,7 @@
 <section id="request-analysis"><h2>客户端逐请求分析</h2><p>同轮 {{COUNT}} 条原始客户端记录。TTFT/总耗时为客户端秒数，不等于服务端队列或纯NPU计算时间。客户端时钟未与metrics UTC时钟关联。本页索引ID可能由adapter生成，不当作server request ID。</p>
- <details class="report-policy-detail" data-request-timeline><summary>每请求处理时间 · 一请求一条线</summary><p class="text-small text-muted">客户端发出至完成的实测时间；不拆分未采集的服务端阶段。</p><div data-request-timeline-controls></div><div data-request-timeline-plot></div></details>
+ <details id="request-times" class="report-policy-detail" data-request-timeline><summary>每请求处理时间 · 一请求一条线</summary><p class="text-small text-muted">客户端发出至完成的实测时间；不拆分未采集的服务端阶段。</p><div data-request-timeline-controls></div><div data-request-timeline-plot></div></details>
  <div id="client-trend"><h3>客户端发起、完成与在途</h3><p>根据每条start_times和latencies重建客户端生命周期；不构造服务端阶段或请求trace。</p><div class="viz-row" data-client-legend></div><div data-client-plot></div><div data-sampling-inspector="client"><h3>客户端采样点检查</h3><div data-client-time></div><input type="range" class="form-range" data-client-time-slider aria-label="客户端查看时刻"><div data-client-readout></div><details><summary>服务端P/D和engine映射</summary>未提供此客户端时钟与metrics时钟的映射；P/D运行等待、逐engine状态在本图时刻均未关联，不补零。</details></div></div>
- <details><summary>筛选与查看全部逐请求记录</summary><div class="viz-row"><label>输入token下限<input data-request-min type="number" min="0" value="0" style="width:100px"></label><label>输出token下限<input data-output-min type="number" min="0" value="0" style="width:100px"></label><label>缓存<select data-request-cache><option value="all">全部</option><option value="unknown">未记录</option><option value="hit">命中</option><option value="miss">零命中</option></select></label></div><div data-request-count></div><div class="table-responsive"><table class="table"><thead><tr><th>客户端索引</th><th>输入token</th><th>输出token</th><th>缓存token</th><th>TTFT(s)</th><th>客户端总耗时(s)</th><th>Trace</th></tr></thead><tbody data-request-rows></tbody></table></div></details><p>请求级span未导入：不绘制queue/prefill/KV/decode瀑布，不从阶段均值推测trace。</p></section>
+ <details id="request-records"><summary>筛选与查看全部逐请求记录</summary><div class="viz-row"><label>输入token下限<input data-request-min type="number" min="0" value="0" style="width:100px"></label><label>输出token下限<input data-output-min type="number" min="0" value="0" style="width:100px"></label><label>缓存<select data-request-cache><option value="all">全部</option><option value="unknown">未记录</option><option value="hit">命中</option><option value="miss">零命中</option></select></label></div><div data-request-count></div><div class="table-responsive"><table class="table"><thead><tr><th>客户端索引</th><th>输入token</th><th>输出token</th><th>缓存token</th><th>TTFT(s)</th><th>客户端总耗时(s)</th><th>Trace</th></tr></thead><tbody data-request-rows></tbody></table></div></details><p>请求级span未导入：不绘制queue/prefill/KV/decode瀑布，不从阶段均值推测trace。</p></section>
  <script>(function(){
  const data={{REQUESTS}},root=document.getElementById('request-analysis'),fmt=x=>x===null||x===undefined?'未记录':typeof x==='number'?Number(x.toFixed(6)).toLocaleString():String(x);
  (function(){
@@ -23,10 +23,31 @@
  for(const sel of ['[data-request-min]','[data-output-min]','[data-request-cache]'])root.querySelector(sel).addEventListener('input',renderRows);renderRows();
  const valid=data.every(r=>Number.isFinite(r.start)&&Number.isFinite(r.latency)&&r.latency>=0);if(!valid){root.querySelector('#client-trend').textContent='未提供完整客户端起止记录，不能重建发起/完成/在途曲线。';return;}
  const t0=Math.min(...data.map(r=>r.start)),events=[];for(const r of data){events.push([r.start-t0,1,0]);events.push([r.start+r.latency-t0,0,1]);}events.sort((a,b)=>a[0]-b[0]);const rows=[];let started=0,ended=0;for(const e of events){started+=e[1];ended+=e[2];const row=[e[0],started,ended,started-ended];if(rows.length&&rows.at(-1)[0]===e[0])rows[rows.length-1]=row;else rows.push(row);}
+ const colors=['#3476cf','#bf5c12','#008675'];
  const names=['累计发起','累计完成','客户端在途'],visible=[true,true,true],slider=root.querySelector('[data-client-time-slider]');slider.min=0;slider.max=rows.length-1;slider.value=0;
  function inspector(){const i=Number(slider.value),r=rows[i];const cursor=root.querySelector('[data-client-cursor]');if(cursor){const at=Number(cursor.dataset.left)+r[0]/Number(cursor.dataset.end)*(Number(cursor.dataset.right)-Number(cursor.dataset.left));cursor.setAttribute('x1',at);cursor.setAttribute('x2',at);cursor.setAttribute('data-index',i);}root.querySelector('[data-client-time]').textContent='距首条客户端请求 '+r[0].toFixed(3)+'s · '+(i+1)+'/'+rows.length;root.querySelector('[data-client-readout]').textContent='发起 '+r[1]+' / 完成 '+r[2]+' / 在途 '+r[3]+'；不等于服务端running/waiting';}slider.addEventListener('input',inspector);inspector();
  const svgNS='http://www.w3.org/2000/svg',plot=root.querySelector('[data-client-plot]');function el(name,attrs){const e=document.createElementNS(svgNS,name);for(const [k,v]of Object.entries(attrs))e.setAttribute(k,v);return e;}
- function draw(){plot.replaceChildren();const w=Math.max(280,plot.clientWidth),h=280,left=48,right=w-16,top=20,bottom=235,max=data.length,end=rows.at(-1)[0]||1,svg=el('svg',{width:'100%',height:h,role:'img','aria-label':'客户端相对时钟发起完成在途'});plot.appendChild(svg);const x=t=>left+t/end*(right-left),y=v=>bottom-v/max*(bottom-top);for(let n=0;n<=4;n++){const value=max*n/4;svg.appendChild(el('line',{x1:left,x2:right,y1:y(value),y2:y(value),stroke:'var(--border)'}));const t=el('text',{x:left-5,y:y(value)+4,'text-anchor':'end',fill:'var(--muted-foreground)','font-size':12});t.textContent=Math.round(value);svg.appendChild(t);}for(let n=0;n<3;n++)if(visible[n])svg.appendChild(el('polyline',{points:rows.map(r=>x(r[0])+','+y(r[n+1])).join(' '),fill:'none',stroke:'var(--orange)','stroke-width':2,'stroke-dasharray':['none','7 5','2 4'][n]}));const label=el('text',{x:left,y:265,fill:'var(--muted-foreground)','font-size':12});label.textContent='距首条客户端请求 0–'+bvDisplay.duration(end,1);svg.appendChild(label);const cursor=el('line',{'data-client-cursor':'true','data-left':left,'data-right':right,'data-end':end,y1:top,y2:bottom,stroke:'var(--foreground)','stroke-width':1,'stroke-dasharray':'4 4','pointer-events':'none'});svg.appendChild(cursor);inspector();
+ function draw(){plot.replaceChildren();const w=Math.max(280,plot.clientWidth),h=280,left=48,right=w-16,top=20,bottom=235,max=data.length,end=rows.at(-1)[0]||1,svg=el('svg',{width:'100%',height:h,role:'img','aria-label':'客户端相对时钟发起完成在途'});plot.appendChild(svg);const x=t=>left+t/end*(right-left),y=v=>bottom-v/max*(bottom-top);for(let n=0;n<=4;n++){const value=max*n/4;svg.appendChild(el('line',{x1:left,x2:right,y1:y(value),y2:y(value),stroke:'var(--border)'}));const t=el('text',{x:left-5,y:y(value)+4,'text-anchor':'end',fill:'var(--muted-foreground)','font-size':12});t.textContent=Math.round(value);svg.appendChild(t);}for(let n=0;n<3;n++)if(visible[n])svg.appendChild(el('polyline',{points:rows.map(r=>x(r[0])+','+y(r[n+1])).join(' '),fill:'none',stroke:colors[n],'data-client-series':names[n],'stroke-width':2,'stroke-dasharray':['none','7 5','2 4'][n]}));const label=el('text',{x:left,y:265,fill:'var(--muted-foreground)','font-size':12});label.textContent='距首条客户端请求 0–'+bvDisplay.duration(end,1);svg.appendChild(label);const cursor=el('line',{'data-client-cursor':'true','data-left':left,'data-right':right,'data-end':end,y1:top,y2:bottom,stroke:'var(--foreground)','stroke-width':1,'stroke-dasharray':'4 4','pointer-events':'none'});svg.appendChild(cursor);inspector();
  }
- const legend=root.querySelector('[data-client-legend]');names.forEach((name,i)=>{const b=document.createElement('button');b.className='btn';b.setAttribute('aria-pressed','true');b.textContent=name;b.onclick=()=>{visible[i]=!visible[i];b.setAttribute('aria-pressed',String(visible[i]));draw();};legend.appendChild(b);});new ResizeObserver(draw).observe(plot);draw();
+ const legend=root.querySelector('[data-client-legend]');
+ const buttons=names.map((name,i)=>{
+   const b=document.createElement('button');
+   b.type='button';b.className='btn';b.textContent=name;
+   b.style.setProperty('--series',colors[i]);
+   b.onclick=()=>{
+     if(visible[i] && visible.filter(Boolean).length===1) return;
+     visible[i]=!visible[i];syncLegend();draw();
+   };
+   legend.appendChild(b);
+   return b;
+ });
+ function syncLegend(){
+   buttons.forEach((b,i)=>{
+     b.setAttribute('aria-pressed',String(visible[i]));
+     b.disabled=visible[i] && visible.filter(Boolean).length===1;
+     b.title=b.disabled?'至少保留一条曲线':(visible[i]?'隐藏':'显示')+names[i];
+   });
+ }
+ syncLegend();
+ new ResizeObserver(draw).observe(plot);draw();
  })();</script>
