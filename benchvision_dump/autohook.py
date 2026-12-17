@@ -266,13 +266,19 @@ def _should_archive(record: dict, perf_meta) -> bool:
     return "completed" not in metrics or metrics["completed"] > 0
 
 
-def _on_bench_exit(kind: str, injected, t0: float) -> None:
+def _on_bench_exit(kind: str, injected, t0: float, sampler=None) -> None:
+    if sampler is not None:
+        if sampler.owner != os.getpid():
+            return
+        sampler.stop()
     try:
         from benchvision_dump.capture import detector, envinfo, recorder, result_scan, runstate, serverinfo
 
         runstate.record_exit_status()
         target = detector.bench_target(sys.argv)
         path, obj, rkind = result_scan.find_result(t0, target)
+        if sampler is not None and path is not None:
+            sampler.final_snapshot()
 
         env = envinfo.host_summary()
         perf_meta = _fetch_perf_meta(target)
@@ -307,11 +313,32 @@ def _on_bench_exit(kind: str, injected, t0: float) -> None:
                 f"status={record.get('status')}"
             )
             runstate.delete_marker()
+            if record.get("metrics") and record.get("status") in ("ok","partial"):
+                # Missing server identity must not suppress the client's own report.
+                from .auto_report import publish
+                local = recorder.pd_archive(dict(record, server={"cluster_run_id":None, "instances":[]}))
+                local["reproduction"] = runstate.state().get("reproduction") or {}
+                local["client_only"] = True
+                publish(local, archived=False)
             return
 
         record = recorder.pd_archive(record)
+        from .capture import reproduction
+        reproduction.attach(record, runstate.state().get("reproduction", {}), perf_meta)
+        if sampler is not None:
+            try:
+                info = sampler.finish(record["id"])
+                if info and info.get("path"):
+                    record["metrics_timeseries"] = info
+                elif info:
+                    record["metrics_collection_error"] = info.get("error")
+            except Exception:
+                _debug("failed to save metrics time series")
+            sampler = None
         saved = recorder.save(record)
         _append_history(record)
+        from .auto_report import publish
+        publish(record)
         runstate.delete_marker()
         if path is not None:
             result_scan.maybe_cleanup_injected(path, bool(injected))
@@ -321,6 +348,13 @@ def _on_bench_exit(kind: str, injected, t0: float) -> None:
         import traceback
 
         _debug("capture failed:\n" + traceback.format_exc())
+
+    finally:
+        if sampler is not None:
+            try:
+                sampler.finish()
+            except Exception:
+                _debug("failed to close metrics stream")
 
 
 def _install_m_launcher_watch() -> None:
@@ -385,6 +419,9 @@ def _bootstrap() -> None:
     from benchvision_dump.capture import autosave, runstate
 
     runstate.install(kind, sys.argv)
+    from .capture import reproduction
+    runstate.note("reproduction", reproduction.current())
+    start_meta = None
     try:
         from benchvision_dump import perfmeta
 
@@ -394,7 +431,17 @@ def _bootstrap() -> None:
     except Exception:
         pass
     injected = autosave.maybe_inject(sys.argv, kind)
-    atexit.register(_on_bench_exit, kind, injected, t0)
+    sampler = None
+    if kind == "bench_serve" or any(os.path.basename(a) == "benchmark_serving.py" for a in sys.argv[:5]):
+        try:
+            from benchvision_dump.capture import metrics_process
+
+            sampler = metrics_process.launch(
+                (runstate.state().get("target") or {}).get("base_url"), start_meta
+            )
+        except Exception:
+            _debug("metrics sampler unavailable")
+    atexit.register(_on_bench_exit, kind, injected, t0, sampler)
     if injected:
         _debug(f"injected {' '.join(injected)}")
     _debug(f"tracking {kind} (pid={os.getpid()})")

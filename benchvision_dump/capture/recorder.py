@@ -28,6 +28,8 @@ _METRIC_KEY_RE = re.compile(
     r"^(mean|median|std|p\d+(?:\.\d+)?)_(ttft|tpot|itl|e2el)_(ms|s)$"
 )
 
+REQUEST_ARRAYS = ("input_lens", "output_lens", "ttfts", "latencies", "queue_times",
+                  "request_start_times", "request_end_times", "tpots", "itls")
 _MAX_LIST = 64          # longer arrays (e.g. --save-detailed ttfts) are dropped
 _MAX_STR = 400          # truncate oversized strings (generated_texts etc.)
 
@@ -42,6 +44,8 @@ def split_result(result: dict) -> tuple:
     for key, val in result.items():
         if key in CONFIG_KEYS and not isinstance(val, (list, dict)):
             conf[key] = val
+        elif key in REQUEST_ARRAYS and isinstance(val, list):
+            extra[key] = val
         elif isinstance(val, bool) or isinstance(val, (int, float)):
             if key in CONFIG_KEYS:
                 conf[key] = val
@@ -226,7 +230,8 @@ def pd_archive(record: dict) -> dict:
     # Keep per-request measurements as well as the scalar aggregates.
     extra = record["config"].get("extra", {})
     archive["metrics"] = dict(record["metrics"])
-    for key in ("latencies", "queue_times", "ttfts", "itls", "request_goodput"):
+    archive["config"] = {k:v for k,v in record["config"].items() if k in CONFIG_KEYS}
+    for key in REQUEST_ARRAYS + ("request_goodput",):
         if extra.get(key) is not None:
             archive["metrics"][key] = extra[key]
     member_fields = ("role", "run_id", "host_ip", "port", "launch_argv", "env_snapshot", "env_baseline_id", "env_delta")

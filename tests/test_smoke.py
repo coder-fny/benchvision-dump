@@ -16,8 +16,7 @@ class TestPackage(unittest.TestCase):
         self.assertTrue(benchvision_dump.__version__)
 
     def test_default_settings_cover_expected_keys(self):
-        for key in ("home_dir", "debug", "disable", "stale_hours",
-                    "upload_url", "upload_headers"):
+        for key in ("home_dir", "debug", "disable", "stale_hours", "server_dev_mode"):
             self.assertIn(key, config._DEFAULT_SETTINGS)
 
     def test_home_dir_defaults_to_dot_benchmark_vision(self):

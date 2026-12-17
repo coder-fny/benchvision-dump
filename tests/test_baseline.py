@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from benchvision_dump import config, perfmeta, sync
+from benchvision_dump import config, perfmeta
+from benchvision_dump.export import export_runs
 from benchvision_dump.capture import envbaseline, envpolicy
 
 
@@ -36,13 +37,15 @@ class BaselineTests(unittest.TestCase):
                 record={"id":"abc","type":"bench_run","server":{"instances":[member,member]}}
                 config.atomic_write_json(config.runs_dir()/"abc.json",record)
                 output=Path(root)/"runs.zip"
-                sync.export_runs(SimpleNamespace(output=output,run_id=["abc"]))
+                export_runs(SimpleNamespace(output=output,run_id=["abc"]))
                 with ZipFile(output) as z:
                     self.assertEqual(len(z.namelist()),2)
                     self.assertEqual(json.loads(z.read("runs/abc.json")),record)
-                with patch.object(sync,"identity",return_value="user"), patch.object(sync,"request",side_effect=[{"id":ref},{"accepted":1}]) as req:
-                    sync.import_bundle(SimpleNamespace(bundle=output))
-                    self.assertEqual(req.call_count,2)
+                    baseline = json.loads(z.read("env-baselines/" + envbaseline.path_for(ref).name))
+                    self.assertEqual(baseline["id"], ref)
+                    self.assertEqual(envbaseline.digest(baseline["env"]), ref)
+                with self.assertRaises(FileExistsError):
+                    export_runs(SimpleNamespace(output=output, run_id=["abc"]))
             os.environ["BMV_ENV_SKIP"]="ATB_"
             self.assertNotIn("ATB_OLD",envbaseline.capture()["_env_baseline"])
             envbaseline.initialize(SimpleNamespace(reset=True))

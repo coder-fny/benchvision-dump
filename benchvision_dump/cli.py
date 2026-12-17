@@ -14,8 +14,7 @@ from pathlib import Path
 from . import __version__, config
 from .capture import detector, recorder, runstate, vcsinfo
 from .capture.result_scan import looks_like_vllm_result
-from . import sync
-from . import upload as upload_mod
+from .export import export_runs
 
 
 def _fmt(v, width=12):
@@ -48,8 +47,8 @@ def cmd_status(args) -> int:
             pass
     print(f"  目录可写: {'是' if writable else '否 (!)'}")
     print(f"  自动捕获: {'停用' if config.is_disabled() else '启用'}")
+    print(f"  HTML 报告目录: {home / 'reports'}")
     print(f"  运行记录: {len(runs)} | server 会话: {len(sessions)} | 待回收: {len(pending)}")
-    sync.status()
     return 0
 
 
@@ -58,7 +57,7 @@ def cmd_config(args) -> int:
     # Ensure settings.json exists so the user can find and edit it.
     config.ensure_default_settings()
     path = config.settings_path()
-    if args.config_key and args.config_key.startswith("obs_"):
+    if args.config_key and args.config_key.startswith(("obs_", "upload_")):
         raise ValueError("此配置项已移除")
     if args.config_key and args.config_value is not None:
         # Set a value
@@ -83,22 +82,9 @@ def cmd_config(args) -> int:
     print(f"配置文件: {path}")
     print(f"文件状态: {'已存在' if path.exists() else '创建失败（目录不可写）'}\n")
     effective = config.all_settings()
-    defaults = {
-        "home_dir": "~/.benchmark_vision",
-        "debug": False,
-        "disable": False,
-        "server_dev_mode": True,
-        "stale_hours": 6.0,
-        "vcs_extra_dirs": [],
-        "upload_url": "",
-        "upload_token": "",
-        "upload_headers": {},
-    }
-    for key in defaults:
+    for key, default in config._DEFAULT_SETTINGS.items():
         src = "环境变量" if _is_from_env(key) else ("settings.json" if key in config._load_settings() else "默认")
-        val = effective.get(key, defaults[key])
-        if key in ("upload_token", "upload_headers") and val:
-            val = "***"
+        val = effective.get(key, default)
         print(f"  {key:20s} = {val!s:30s}  [{src}]")
     print(f"\n用法:")
     print(f"  bvd config <key>              # 查看某项")
@@ -136,28 +122,6 @@ def _is_from_env(key: str) -> bool:
         if settings_key == key:
             return os.environ.get(env_name) is not None
     return False
-
-
-def cmd_upload(args) -> int:
-    if not (args.url or args.token or args.all):
-        if sync.enabled() or not (config._setting("upload_url", "BMV_UPLOAD_URL")
-                                  or config._setting("upload_token", "BMV_UPLOAD_TOKEN")):
-            return sync.upload_pending()
-    try:
-        result = upload_mod.do_upload(url=args.url, token=args.token, upload_all=args.all)
-    except ValueError as e:
-        print(f"错误: {e}")
-        return 1
-    except Exception as e:
-        print(f"上传失败: {e}")
-        return 1
-    msg = f"已上传 {result.get('accepted', 0)} 条运行 + {result.get('sessions', 0)} 条会话"
-    if result.get("duplicates"):
-        msg += f"（{result['duplicates']} 条重复已跳过）"
-    if result.get("message"):
-        msg = result["message"]
-    print(msg)
-    return 0
 
 
 def cmd_list(args) -> int:
@@ -264,29 +228,25 @@ def cmd_reconcile(args) -> int:
 
 def build_parser():
     import os
-    p = argparse.ArgumentParser(prog="bvd", description="benchvision-dump: 采集与上传")
+    p = argparse.ArgumentParser(prog="bvd", description="benchvision-dump: 离线压测采集与本地归档")
     p.add_argument("--version", action="version", version=f"bvd {__version__}")
     sub = p.add_subparsers(dest="command")
 
-    sp = sub.add_parser("status", help="采集/上传状态")
+    sp = sub.add_parser("status", help="本地采集状态")
     sp.set_defaults(func=cmd_status)
 
-    sp = sub.add_parser("login", help="绑定账号并设置新记录起点")
-    sp.set_defaults(func=sync.login)
     sp = sub.add_parser("export", help="打包本地记录和基线为 ZIP")
     sp.add_argument("run_id", nargs="*", help="默认导出本地全部运行")
     sp.add_argument("-o", "--output", default="benchvision-runs.zip")
-    sp.set_defaults(func=sync.export_runs)
+    sp.set_defaults(func=export_runs)
 
-    sp = sub.add_parser("import-bundle", help="以当前账号导入离线 ZIP")
-    sp.add_argument("bundle")
-    sp.set_defaults(func=sync.import_bundle)
-
-    sp = sub.add_parser("upload", help="发送归档记录")
-    sp.add_argument("--url", help="接收地址（默认 BMV_UPLOAD_URL）")
-    sp.add_argument("--token", help="鉴权 token（默认 BMV_UPLOAD_TOKEN）")
-    sp.add_argument("--all", action="store_true", help="通过兼容接口重新上传全部（含已上传）")
-    sp.set_defaults(func=cmd_upload)
+    from .capture import external
+    external.register(sub)
+    from .pd_report import render
+    sp = sub.add_parser("pd-report", help="仅从单轮 BenchVision ZIP 生成离线 PD 报告")
+    sp.add_argument("archive")
+    sp.add_argument("-o", "--output", required=True)
+    sp.set_defaults(func=render)
 
     sp = sub.add_parser("list", help="列出本地运行")
     sp.add_argument("-n", "--limit", type=int, default=30)

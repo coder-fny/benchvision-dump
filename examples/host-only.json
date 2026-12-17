@@ -1,0 +1,21 @@
+{
+  "interval_ms": 5000,
+  "timeout_ms": 800,
+  "targets": [
+    {
+      "target_id": "pool",
+      "kind": "mooncake",
+      "url": "http://127.0.0.1:19003"
+    },
+    {
+      "target_id": "local_npu",
+      "kind": "npu"
+    },
+    {
+      "target_id": "P0_log",
+      "kind": "log",
+      "role": "P",
+      "path": "/var/log/vllm/prefill.log"
+    }
+  ]
+}

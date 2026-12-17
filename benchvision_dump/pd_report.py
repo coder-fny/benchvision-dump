@@ -1,0 +1,1083 @@
+"""Offline PD report. Inputs are restricted to the selected bvd export."""
+import base64
+import io
+import gzip
+import hashlib
+import json
+import math
+import os
+import re
+import shlex
+import zipfile
+from html import escape
+from pathlib import Path
+
+
+def read_export(filename):
+    with zipfile.ZipFile(filename) as z:
+        names = [x for x in z.namelist() if re.fullmatch(r"runs/[\w.-]+\.json", x)]
+        if len(names) != 1:
+            raise ValueError("需要仅含一轮 PD 的 bvd export ZIP")
+        data = json.loads(z.read(names[0]))
+        if data.get("schema_version")==3:
+            data["run_id"]=data["id"]
+        elif data.get("schema") not in ("bvd.pd.1", "bvd.external.1"):
+            raise ValueError("未知 BenchVision 记录")
+        if names[0] != "runs/"+data["run_id"]+".json":
+            raise ValueError("缺少 bvd.pd.1 逐请求采集记录或 ID 不一致")
+        ref = data.get("metrics_timeseries",{}).get("path")
+        if not ref:
+            return data, []
+        if ref != "metrics/"+data["run_id"]+".jsonl.gz":
+            raise ValueError("缺少本轮时序引用")
+        with z.open("runs/"+ref) as f, gzip.GzipFile(fileobj=f) as stream:
+            samples = [json.loads(line) for line in stream]
+    restore_ratios(samples)
+    return data, samples
+
+
+def restore_ratios(samples):
+    """Older archives retained raw counters but did not compute all rate fields."""
+    from .capture.metric_values import Series
+    series = {}
+    prefixes = tuple("vllm:"+name for name in (
+        "prefix_cache_hits_total", "prefix_cache_queries_total",
+        "spec_decode_num_accepted_tokens_total", "spec_decode_num_draft_tokens_total",
+        "spec_decode_num_drafts_total"))
+    for sample in samples:
+        key = sample.get("target_id")
+        if not key or sample.get("error") or sample.get("discontinuity"):
+            series.pop(key, None)
+            if sample.get("error") or not key:
+                continue
+        if not sample.get("samples") or sample.get("kind","vllm") != "vllm":
+            series.pop(key, None)
+            continue
+        counters = [line for line in sample["samples"] if line.startswith(prefixes)]
+        if not counters:
+            series.pop(key, None)
+            continue
+        if key not in series:
+            series[key] = Series()
+        derived = series[key].update(counters, sample["timestamp_unix"], sample.get("identity"))
+        for metric,value in derived.get("rates",{}).items():
+            sample.setdefault("rates",{}).setdefault(metric,value)
+        for rank,metrics in derived.get("engine_rates",{}).items():
+            target = sample.setdefault("engine_rates",{}).setdefault(rank,{})
+            for metric,value in metrics.items():
+                target.setdefault(metric,value)
+
+
+def fmt(x):
+    if x is None:
+        return "缺失"
+    if isinstance(x, (float,int)):
+        return f"{x:,.3f}".rstrip("0").rstrip(".") if isinstance(x,float) else f"{x:,}"
+    return escape(str(x))
+
+
+def table(headers, rows):
+    def tr(row, tag):
+        return "<tr>"+"".join(f"<{tag}>{fmt(x)}</{tag}>" for x in row)+"</tr>"
+    return '<div class="scroll"><table>'+tr(headers,"th")+"".join(tr(r,"td") for r in rows)+"</table></div>"
+
+
+def role_heading(key, title, default="P", compare=True):
+    options = [("P","P · Prefill"), ("D","D · Decode")]
+    if compare:
+        options.append(("both","双端对比"))
+    buttons = "".join(
+        f'<button type="button" role="tab" id="{key}-{role}" aria-controls="{key}-panel" '
+        f'data-role="{role}" aria-selected="{str(role==default).lower()}" '
+        f'tabindex="{0 if role==default else -1}" class="{"active" if role==default else ""}">{name}</button>'
+        for role,name in options)
+    return (f'<div class="row"><h2>{title}</h2><div class="switch roles" role="tablist" '
+            f'aria-label="{title}" data-group="{key}">{buttons}</div></div>'
+            f'<div id="{key}-panel" role="tabpanel" aria-labelledby="{key}-{default}">')
+
+
+def distribution(values):
+    v = sorted(values)
+    return [sum(v)/len(v), v[0], *[v[math.ceil(len(v)*p/100)-1] for p in (50,90,95,99)], v[-1]]
+
+
+BALANCE_FIELDS = ("completed", "prompt_tokens", "generation_tokens", "computed_tokens",
+                  "kv_cache_usage_perc", "preemptions")
+BALANCE_LABELS = ("成功请求", "输入 Token", "输出 Token", "未命中 Token", "KV 占用峰值 (%)", "抢占次数")
+
+
+def deployment_nodes(data):
+    nodes = {"P": [], "D": []}
+    for node in (data.get("server") or {}).get("instances", []):
+        role = str(node.get("role", "")).lower()
+        key = {"p":"P", "prefill":"P", "kv_producer":"P",
+               "d":"D", "decode":"D", "kv_consumer":"D"}.get(role)
+        if key:
+            nodes[key].append(node)
+
+    return nodes
+
+
+def parallel_strategy(node):
+    args = node.get("launch_argv") or []
+    parts = []
+    for name, long in (("DP","data"), ("TP","tensor"), ("PP","pipeline")):
+        flag = "--"+long+"-parallel-size"
+        value = node.get(long+"_parallel_size")
+        for i, arg in enumerate(args):
+            key, sep, opt = arg.partition("=")
+            if key in (flag, "-"+name.lower()):
+                value = opt if sep else next(iter(args[i+1:]), None)
+        if str(value).isdigit():
+            parts.append(name+str(value))
+    if "--enable-expert-parallel" in args or "-ep" in args or node.get("enable_expert_parallel") is True:
+        parts.append("EP 已开启")
+    return " × ".join(parts)
+
+
+def deployment(data):
+    nodes = deployment_nodes(data)
+    sim = data.get("simulation")
+    topology = (f'{len(nodes["P"])}P{len(nodes["D"])}D' if all(nodes.values()) else "实例数未确认")
+    if sim:
+        topology += " · 模拟"
+    items = [("部署形态",topology)]
+    for role, title in (("P","P · Prefill"),("D","D · Decode")):
+        strategies = list(dict.fromkeys(parallel_strategy(node) or "未采集并行参数" for node in nodes[role]))
+        if sim:
+            ids = data.get("metrics_timeseries",{}).get("summary",{}).get(role,{}).get("engine_ids",[])
+            value = f"模拟进程 · {len(ids)} 组逻辑计数器" if ids else "模拟进程"
+        else:
+            value = " / ".join(strategies) or "未采集"
+        items.append((title,value))
+    panel = '<div class="deployment">'+''.join(
+        f'<div><small>{k}</small><strong>{escape(v)}</strong></div>' for k,v in items)+'</div>'
+    return topology, panel
+
+
+def latency_cards(rows, metrics=None):
+    metrics = metrics or {}
+    panels = []
+    for label, key, scale in (("TTFT · 首 Token 延迟","ttft_s",1000),
+                              ("TPOT · 每输出 Token 耗时","tpot_ms",1)):
+        values = [r[key]*scale for r in rows if "error" not in r and
+                  isinstance(r.get(key),(int,float)) and math.isfinite(r[key])
+                  and r[key]>=0 and (key!="tpot_ms" or r.get("output",2)>1)]
+        token = "ttft" if key=="ttft_s" else "tpot"
+        if not values:
+            values = [v*1000 for v in metrics.get(token+"s",[]) if isinstance(v,(float,int)) and v>=0]
+        stats = distribution(values) if values else None
+        cells = []
+        for name,idx in (("平均",0),("P50",2),("P90",3)):
+            value = stats[idx] if stats else None
+            prefixes = {0:["mean"],2:["p50","median"],3:["p90"]}[idx]
+            for prefix in prefixes:
+                raw = metrics.get(prefix+"_"+token+"_ms")
+                if isinstance(raw,(float,int)):
+                    value = raw
+                    break
+            text = "—" if value is None else (f"{value:.6f}" if 0<value<0.01 else f"{value:,.2f}")
+            cells.append(f'<div><small>{name}</small><b>{text}</b></div>')
+        panels.append(f'<article><strong>{label}</strong><small>ms</small><div>{"".join(cells)}</div></article>')
+    return '<div class="latency-cards">'+''.join(panels)+'</div>'
+
+
+def rank_balance(group, summary):
+    ids = set(map(str, summary.get("engine_ids", [])))
+    for sample in group:
+        ids.update(sample["engines"])
+    result = {}
+    for rank in sorted(ids, key=lambda x: (not x.isdigit(), int(x) if x.isdigit() else x)):
+        history = [s["engines"].get(rank, {}) for s in group]
+
+        def delta(key):
+            if len(history) < 2 or summary.get("resets"):
+                return None
+            series = [e.get(key) for e in history]
+            if None in series or any(b < a for a, b in zip(series, series[1:])):
+                return None
+            return series[-1] - series[0]
+
+        values = [delta(key) for key in BALANCE_FIELDS]
+        if values[3] is None and all("computed_tokens" not in e for e in history):
+            cached = delta("cached_tokens")
+            if cached is not None and values[1] is not None and cached <= values[1]:
+                values[3] = values[1] - cached
+        values[4] = max((100 * e["kv_cache_usage_perc"] for e in history
+                         if e.get("kv_cache_usage_perc") is not None), default=None)
+        result[rank] = values
+    return result
+
+
+def launch_block(node):
+    """Render the environment and argv as a pasteable shell command."""
+    from .capture import envpolicy
+    env = node.get("env_snapshot") or {}
+    lines = []
+    if node.get("cwd"):
+        lines.append("cd -- " + shlex.quote(node["cwd"]) + " || exit 1")
+    if not env:
+        lines.append("# 没有可展示的白名单环境变量")
+    for key, value in sorted(env.items()):
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or not isinstance(value, str):
+            continue
+        if envpolicy.is_sensitive(key) or value == envpolicy.MASK:
+            lines.append('export '+key+'="${'+key+':?已脱敏，请先设置 '+key+'}"')
+        else:
+            lines.append("export " + key + "=" + shlex.quote(value))
+    argv = envpolicy.launch_argv(node["launch_argv"])
+    if any(envpolicy.MASK in arg for arg in argv):
+        lines.append("# 命令含脱敏参数，请先补填")
+    parts = []
+    for arg in argv:
+        if not parts or arg.startswith("--"):
+            parts.append([])
+        parts[-1].append(arg)
+    lines.extend(["", " \\\n    ".join(shlex.join(part) for part in parts)])
+    return "\n".join(lines).lstrip("\n")
+
+
+def command_details(meta):
+    """Only format recorded argv. Never derive a process from a script or result."""
+    client = meta.get("reproduction") or {}
+    if not client.get("launch_argv") and meta.get("argv"):
+        client = dict(launch_argv=meta["argv"], provenance="归档入口参数")
+    observed = (meta.get("process_observation") or {}).get("processes", [])
+    nodes = (meta.get("server") or {}).get("instances", [])
+    servers = meta.get("server_reproduction") or {}
+    sources = []
+    entries = []
+
+    def add(title, node, label):
+        sources.append(node)
+        if not node.get("launch_argv"):
+            return
+        provenance = node.get("provenance") or "归档 argv"
+        provenance = {"submitted argv":"由采集器提交的参数", "procfs":"Linux 进程快照 · /proc",
+                      "KERN_PROCARGS2":"macOS 进程快照 · KERN_PROCARGS2",
+                      "python argv":"Python 运行时参数"}.get(provenance, provenance)
+        entries.append('<div class="recorded-command"><div class="row"><h3>'+escape(title)+'</h3>'
+                       '<button type="button" class="copy-launch" aria-live="polite">'+
+                       escape(label)+'</button></div><small>'+escape(provenance)+
+                       '</small><pre>'+escape(launch_block(node))+'</pre></div>')
+
+    for node in nodes:
+        role = node.get("role") or "服务端"
+        source = servers.get(node.get("run_id")) or node
+        add(role, source, f"复制 {role} 命令及环境变量")
+    if client.get("launch_argv"):
+        if client.get("provenance") in ("procfs", "KERN_PROCARGS2", "python argv"):
+            add("压测进程", client, "复制压测命令")
+        else:
+            add("压测入口", client, "复制入口命令")
+    for node in observed:
+        main = node.get("pid") == client.get("pid")
+        title = ("实际进程" if main else "子进程") + " · PID " + str(node.get("pid"))
+        add(title, node, "复制压测命令" if len(observed)==1 else "复制进程命令")
+    if not observed and client.get("provenance") not in ("procfs","KERN_PROCARGS2","python argv"):
+        entries.append('<p>未采集到实际压测进程的 argv。仅展示已有记录，不从脚本或结果参数推算。</p>')
+    h = '<details><summary>启动与压测命令及环境变量</summary>'
+    h += '<small>按采集到的参数边界进行 Shell 转义。环境变量仅包含白名单项，敏感值需补填。入口和进程是同一次执行的不同视图，请勿重复启动。</small>'
+    h += "".join(entries) + "</details>"
+    files = {}
+    for source in sources:
+        for item in source.get("scripts", []):
+            key = (os.path.normpath(item["path"]),item.get("sha256"))
+            files.setdefault(key,item)
+    return h, files
+
+
+def replay(meta):
+    opt = meta["client"]
+    nodes = meta["server"]["instances"]
+    model = meta.get("model_config") or {}
+
+    def option(node, key):
+        argv = node.get("launch_argv") or []
+        for i, arg in enumerate(argv):
+            if arg.startswith(key+"="):
+                return arg.split("=", 1)[1]
+            if arg == key and i+1 < len(argv):
+                return argv[i+1]
+
+    def values(key):
+        vals = [option(node, key) for node in nodes]
+        if not any(vals):
+            return None
+        if len(set(vals)) == 1:
+            return vals[0]
+        return " / ".join(n["role"]+" "+(v or "—") for n,v in zip(nodes,vals))
+
+    def block(title, rows):
+        pairs = "".join(f"<dt>{escape(k)}</dt><dd>{fmt(v)}</dd>" for k,v in rows if v is not None)
+        return f'<div class="spec"><h3>{title}</h3><dl>{pairs}</dl></div>'
+
+    def span(key):
+        return f'{opt["min_"+key]:,}–{opt["max_"+key]:,} tokens'
+
+    h = '<section id="replay"><h2>复现配置</h2><div class="specs">'
+    h += block("模型与推理", [
+        ("服务模型",opt["model"]), ("架构",(model.get("architectures") or [None])[0]),
+        ("加载方式","本机模拟 · 无推理" if meta.get("simulation") else values("--load-format")),
+        ("精度",values("--dtype")), ("上下文上限",values("--max-model-len"))])
+    h += block("压测负载", [
+        ("请求总数",opt["count"]),("并发上限",opt["concurrency"]),
+        ("请求速率",str(opt["rr"])+" req/s"),("输入长度",span("input")),("输出长度",span("output")),
+        ("随机种子",opt.get("seed"))])
+    service = []
+    for node in nodes:
+        role = node["role"]
+        service.append((role+" 端",opt[role.lower()]))
+        devices = node.get("env_snapshot",{}).get("ASCEND_RT_VISIBLE_DEVICES")
+        if devices:
+            service.append((role+" 端 NPU",devices))
+    dp,tp = values("--data-parallel-size"),values("--tensor-parallel-size")
+    if dp and tp:
+        service.append(("并行配置",f"DP {dp} × TP {tp}"))
+    connectors = []
+    for node in nodes:
+        try:
+            connector = json.loads(option(node,"--kv-transfer-config") or "{}").get("kv_connector")
+            if connector and connector not in connectors:
+                connectors.append(connector)
+        except (ValueError,AttributeError):
+            pass
+    if connectors:
+        service.append(("KV 传输"," / ".join(connectors)))
+    h += block("服务部署",service)+'</div>'
+
+    def detail(title, body, *, expanded=False):
+        return ('<details open>' if expanded else '<details>')+'<summary>'+escape(title)+'</summary>'+body+'</details>'
+
+    runtime = [("轮内盐值",opt.get("salt")),("Block 大小",values("--block-size")),
+               ("最大序列数",values("--max-num-seqs")),("批次 Token 上限",values("--max-num-batched-tokens")),
+               ("显存利用率配置",values("--gpu-memory-utilization")),("镜像",meta.get("image")),
+               ("运行环境",meta.get("runtime")),("源码版本",meta.get("pins"))]
+    h += detail("运行环境与精确参数",block("环境快照",runtime), expanded=True)
+    commands, files = command_details(meta)
+    h += commands
+    return h + script_details(meta, files) + '<small>完整采集记录见原始 ZIP。复用盐值前请隔离历史缓存。</small></section>'
+
+
+def script_details(meta, files):
+    def detail(title, body):
+        return '<details><summary>'+escape(title)+'</summary>'+body+'</details>'
+
+    def code(text):
+        return '<pre>'+escape(text)+'</pre>'
+
+    h = ""
+    scripts = ""
+    snapshots = {}
+    for (path,_),item in files.items():
+        name = re.sub(r'[^\w. -]', '_', Path(path).name).lstrip(". ") or "script"
+        if name in snapshots:
+            name = f"{len(snapshots)}-{name}"
+            while name in snapshots:
+                name = "_"+name
+        if isinstance(item.get("text"),str):
+            snapshots[name] = item["text"]
+        scripts += detail(name,code(item.get("text",item.get("omitted","读取失败"))))
+    # Legacy exports only stored contents, without verified filenames.
+    for key in ("orchestration", "launch_script", "benchmark_script", "generator"):
+        name = key + ".txt"
+        if meta.get(key):
+            scripts += detail(name,code(meta[key]))
+            snapshots.setdefault(name,meta[key])
+    if snapshots:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf,"w",compression=zipfile.ZIP_DEFLATED) as archive:
+            for name,body in snapshots.items():
+                archive.writestr(name,body)
+        encoded = base64.b64encode(buf.getvalue()).decode("ascii")
+        filename = "scripts-"+re.sub(r"[^\w.-]", "_", meta["run_id"])+".zip"
+        h += (f'<div class="row snapshot-row"><strong>脚本快照 · {len(snapshots)} 个文件</strong>'
+              f'<a id="scriptsZip" download="{filename}" href="data:application/zip;base64,{encoded}">下载脚本 ZIP</a></div>'
+              '<small>仅包含本轮采集到的脚本，不含运行依赖、模型和服务状态文件。</small>')
+    if scripts:
+        h += detail("查看脚本快照",scripts)
+    return h
+
+
+def render(args):
+    data, samples = read_export(args.archive)
+    if (data.get("schema") != "bvd.pd.1" or not data.get("metrics_timeseries")
+            or not any("error" not in row for row in data.get("requests", []))):
+        return render_metrics(args, data, samples)
+    rows = [r for r in data["requests"] if "error" not in r]
+    if not rows or data["seconds"] <= 0:
+        raise ValueError("没有成功请求或无有效计时")
+    info = data.get("metrics_timeseries") or {}
+    opt = data["client"]
+    total = lambda k: sum(r[k] for r in rows)
+    n, seconds = len(rows), data["seconds"]
+    start = data["start_unix"]
+    meta = {k:v for k,v in data.items() if k not in ("requests","metrics_timeseries")}
+    meta.setdefault("server",{"instances":[]})
+    meta.setdefault("model_config",{})
+    sim = data.get("simulation",False)
+    label = "本机双进程模拟 · 无 NPU" if sim else "P → D"
+    desc = "仅校验协议和采集链路，无模型推理或 KV 数据搬运" if sim else "客户端直连 P → D"
+    missing = []
+    if len(data["requests"]) != opt["count"]:
+        missing.append("发出请求数未达目标")
+    if n != len(data["requests"]):
+        missing.append("存在失败请求，请查看逐请求记录")
+    points = {}
+    balance = {}
+    cards = ""
+    for role in "PD":
+        summary = info["summary"].get(role,{})
+        delta = summary.get("delta",{})
+        group = [s for s in samples if s["target_id"] == role and s.get("engines")]
+        if not summary.get("identity_verified") or summary.get("incomplete"):
+            missing.append(role+" 引擎或采样连续性未完全验证")
+        if delta.get("completed") != n:
+            missing.append(role+" 完成计数与客户端成功数不一致或缺失")
+        if len(group)<2:
+            missing.append(role+" 有效样本不足")
+        points[role]=[]
+        for s in group:
+            point = dict(t=s["timestamp_unix"]-start,**s.get("rates",{}))
+            for key in ("num_requests_running","num_requests_waiting","kv_cache_usage_perc"):
+                vals = [e.get(key) for e in s["engines"].values()]
+                if vals and None not in vals:
+                    point[key] = max(vals)*100 if key.startswith("kv_") else sum(vals)
+            point["dp"] = {
+                rank: {**s.get("engine_rates", {}).get(rank, {}),
+                       "kv_cache_usage_perc": values["kv_cache_usage_perc"]*100 if values.get("kv_cache_usage_perc") is not None else None,
+                       **{k: values.get(k) for k in ("num_requests_running", "num_requests_waiting")}}
+                for rank, values in s["engines"].items()
+            }
+            points[role].append(point)
+        balance[role] = rank_balance(group, summary)
+        cards += '<article data-node="'+role+'"><h3>'+role+'</h3>'
+        cards += table(["DP", *BALANCE_LABELS], [[k,*v] for k,v in balance[role].items()])
+        cards += table(["观测指标","数值"],list(summary.get("peak",{}).items())+
+                       [(k,delta.get(k)) for k in ("local_hits","external_hits","computed_tokens","transfers","transfer_bytes","transfer_failures")])
+        cards += '</article>'
+    transfers=[e for s in samples if s["target_id"]=="D_log" for e in s.get("events",[]) if e["kind"]=="mooncake_read"]
+    if not transfers and not any("transfer_bytes" in v.get("delta",{}) for v in info["summary"].values()):
+        missing.append("缺少 KV 传输字节计数，不能根据块数推断带宽")
+    devices = [s for s in samples if s.get("devices")]
+    if not devices:
+        missing.append("缺少 NPU 硬件采样")
+    if any(s.get("error") for s in samples):
+        missing.append("存在采集错误，见采样详情")
+    digest = hashlib.sha256(Path(args.archive).read_bytes()).hexdigest()
+    from datetime import datetime, timezone, timedelta
+    from urllib.parse import urlsplit
+    date = datetime.fromtimestamp(start,timezone(timedelta(hours=8))).strftime("%Y.%m.%d")
+    host=escape(urlsplit(opt["p"]).hostname or "")
+    topology, deployment_panel = deployment(data)
+    latency=distribution([r["e2e_s"] for r in rows])
+    h = STYLE+f'<header><div class="top"><div class="logo"><i></i>BenchVision　<small>Benchmark Report</small></div><span class="tag">{topology}　/　{host}</span></div></header><main>'
+    h += f'<div class="row hero"><div><div class="over">{date}　 /　 SINGLE RUN　 /　 {escape(data["run_id"].upper())}</div><h1>PD 分离 · {escape(opt["model"])} <span class="label">{label}</span></h1><p class="muted">{desc}　 ·　并发上限 {opt["concurrency"]}　 ·　RR = {opt["rr"]}</p></div><button id="csv" class="outline">↓　导出 {len(data["requests"]):,} 条请求</button></div>'
+    h += deployment_panel
+    h += '<div class="jump">'+''.join(f'<a href="#{key}">{label} ↓</a>' for key,label in [('tokens','请求与吞吐趋势'),('lengths','长度分布'),('loads','DP 负载均衡分析'),('kv','KV 直传'),('npu','NPU 采样'),('requests','逐请求明细'),('allmetrics','全部原始指标'),('replay','复现配置')])+'</div>'
+    kpis=[("吞吐 · QPS",fmt(n/seconds),f'目标 {opt["rr"]} 请求/s'),("成功请求",fmt(n),f'总用时 {seconds:.3f} s'),("输入 TPS",fmt(total("prompt")/seconds),fmt(total("prompt"))+" tokens"),("输出 TPS",fmt(total("output")/seconds),fmt(total("output"))+" tokens")]
+    h += '<div class="grid">'+''.join(f'<article class="kpi">{label}<b>{v}</b><small>{sub}</small></article>' for label,v,sub in kpis)+'</div>'
+    h += latency_cards(rows)
+    h += '''<div class="cols"><section class="card" id="tokens">
+    <div class="row"><h2>请求与吞吐趋势</h2><div class="switch" id="source">
+    <button data-side="client">客户端</button><button data-side="P">P · Prefill</button><button data-side="D">D · Decode</button><button data-side="both">双端对比</button></div></div>
+    <div class="switch" id="tabs"></div><select id="series" aria-label="趋势指标"></select>
+    <div class="row"><small id="basis"></small>
+    <label id="windowLabel">窗口　<select id="windowSize"><option>5</option><option>1</option><option>10</option><option>30</option></select> 秒</label>
+    <div class="switch" id="scope"><button data-mode="total">全部 DP 合计</button><button data-mode="ranks">各 DP 多线</button></div></div>
+    <div id="chart"></div><div id="rankLegend"></div><small id="hint"></small></section>'''
+
+    h += f'<section class="card"><h2>端到端延迟分布</h2><small>横轴为请求耗时（秒），按本轮最大耗时分组</small><div id="histogram"></div><div class="row sub"><small>P50　{latency[2]:.3f} s</small><strong class="em">P95　{latency[4]:.3f} s</strong><small>P99　{latency[5]:.3f} s</small></div></section></div>'
+    active = peak_active = 0
+    for _,diff in sorted((r[k],v) for r in data["requests"] for k,v in (("start",1),("end",-1))):
+        active += diff
+        peak_active = max(peak_active,active)
+    h += '<section><h2>实测负载与链路</h2>'
+    h += table(["请求峰值并发","输入总量","输出总量","P 返回的 KV 列表项数"],[[peak_active,total("prompt"),total("output"),sum(r.get("blocks",0) for r in rows)]])
+    h += table(["节点","服务地址","可见 NPU","时序样本"],[[e["role"],opt[e["role"].lower()],e["env_snapshot"].get("ASCEND_RT_VISIBLE_DEVICES"),len(points[e["role"]])] for e in meta["server"]["instances"]])
+    h += '<p>峰值并发按客户端请求起止时间计算。KV 列表项按顶层长度记录，不能作为物理块数。</p></section>'
+    h += '<section><h2>数据核验</h2>'+escape("　·　".join(missing) or "两端计数与客户端一致，未发现采样断点。")
+    h += '<p>吞吐按客户端成功请求计算，包含收尾。TTFT 从发往 P 到 D 返回第一个 token，P 返回耗时包含网络往返，二者之差不等于 KV 传输耗时。</p></section>'
+    h += '<section id="lengths"><h2>客户端延迟与长度分布</h2>'
+    h += table(["指标","均值","最小","P50","P90","P95","P99","最大"],
+               [[label]+distribution([r[k] for r in rows]) for k,label in [
+                   ("prompt","输入 tokens"),("output","输出 tokens"),("p_s","P 返回 s"),
+                   ("ttft_s","TTFT s"),("tpot_ms","TPOT ms"),("e2e_s","端到端 s")]])
+    h += '<div class="pair"><div id="input"></div><div id="output"></div></div></section>'
+    h += '<section><h2>首 token 长尾 · 按发出时间分组</h2>'
+    groups=[]
+    for label,subset in [("前 10 秒",[r for r in rows if r["start"]<10]),("10 秒后",[r for r in rows if r["start"]>=10])]:
+        if subset:
+            vs=[1000*r["ttft_s"] for r in subset]
+            stats=distribution(vs)
+            groups.append([label,len(vs),sum(v>500 for v in vs),stats[2],stats[4],stats[5]])
+    h+=table(["时段","成功数","超过 500 ms","P50 ms","P95 ms","P99 ms"],groups)
+    h+='<p>全轮统计保留前 10 秒。采集到的传输事件未保存可与客户端逐条关联的请求 ID，不能据此确定慢请求的原因。</p></section>'
+    h += '<section id="loads">'+role_heading("load","DP 负载均衡分析","both")
+    h += '<label>对比指标　<select id="balanceMetric">'+''.join(
+        f'<option value="{i}">{label}</option>' for i,label in enumerate(BALANCE_LABELS))+'</select></label>'
+    h += '''<div id="balanceSummary"></div><div class="scroll"><div id="balancePlot"></div></div>
+    <p>不均衡率 =（本端最大值 ÷ 本端平均值 − 1）× 100%。两端使用相同纵轴，按各自的 DP 编号分组。</p>
+    <p>请求、Token 和抢占次数取首尾计数差。KV 占用取采样峰值。未命中 Token 优先取本地计算量，缺少分来源计数时用输入量减去缓存命中量估算。</p>
+    <details><summary>查看各 DP 明细与服务端原始指标</summary>'''+cards+'</details></div></section>'
+    h += '<section id="kv"><h2>KV 传输观测</h2>'
+    if transfers:
+        size=sum(e["bytes"] for e in transfers)
+        if size and info["summary"]["D"]["delta"].get("transfer_bytes")==0:
+            h+='<p><strong>来源差异</strong>　D 端 Prometheus 传输计数增量为 0，以下数据使用 D 端日志中的 READ 事件。请求与吞吐趋势面板保留原始计数器的读数。</p>'
+        h+=table(["D 端 READ 事件","传输 GiB","全轮平均 MiB/s"],[[len(transfers),size/2**30,size/seconds/2**20]])
+        h+=table(["单次 READ","均值","最小","P50","P90","P95","P99","最大"],
+                 [[label]+distribution([e[k]/scale for e in transfers]) for k,label,scale in
+                  [("duration_ms","耗时 ms",1),("bytes","数据 MiB",2**20),("ranges","区间数量",1)]])
+        h+='<p>取自 BenchVision 捕获的 D 端传输日志。一次 READ 可包含多个请求，平均吞吐按客户端总时长计算。</p>'
+    else:
+        h+='<p>未采集到 READ 事件，计数器可用性见引擎表。</p>'
+    h+='</section>'
+    h += '<section>'+role_heading("stages","服务端各阶段平均耗时","both")
+    def histogram_mean(g,metric):
+        def value(s,suffix):
+            numbers=[float(line.split()[-1]) for line in s["samples"] if line.split("{")[0]=="vllm:"+metric+"_seconds_"+suffix]
+            return sum(numbers) if numbers else None
+        if len(g)<2: return None
+        a,b,c,d=[value(sample,suffix) for suffix in ("sum","count") for sample in (g[0],g[-1])]
+        if None not in (a,b,c,d) and d>c and b>=a:
+            return 1000*(b-a)/(d-c)
+    stage=[]
+    for role in "PD":
+        g=[s for s in samples if s["target_id"]==role and s.get("samples")]
+        stage.append([role]+[histogram_mean(g,k) for k in ["request_queue_time","request_prefill_time","request_decode_time","time_to_first_token","e2e_request_latency"]])
+    h+=table(["角色","排队 ms","预填充 ms","解码 ms","首 token ms","端内 E2E ms"],stage)
+    h+='<p>按各端 Prometheus 直方图首尾增量计算，两个节点的首 token 时间不能直接相加。</p></div></section>'
+    h += '<section id="npu"><h2>NPU 采样 · '+str(len(devices))+' 次</h2>'
+    hardware = {}
+    for sample in devices:
+        for gpu in sample["devices"]:
+            hardware.setdefault(gpu["index"],[]).append(gpu)
+    def peak(items,k):
+        return max((x[k] for x in items if x.get(k) is not None),default=None)
+    h+=table(["NPU","样本","峰值功耗 W","峰值利用率 %","峰值 HBM MiB"],[[idx,len(items),peak(items,"power_w"),peak(items,"utilization_pct"),peak(items,"hbm_used_mb")] for idx,items in sorted(hardware.items())])
+    h+='<select id="hw"><option value="power_w">功耗 W</option><option value="hbm_used_mb">HBM MiB</option><option value="utilization_pct">利用率 %</option></select><select id="card"></select><div id="hwplot"></div></section>'
+    h+='<section id="allmetrics">'+role_heading("raw","原始服务指标",compare=False)+'<p>选择节点和标签，查看各时刻的原始读数。计数器保留服务启动以来的累计值。</p><select id="side" hidden style="display:none"><option>P</option><option>D</option></select><input id="filter" placeholder="输入指标名称过滤"><select style="max-width:96%" id="key"></select><div id="rawplot"></div><div id="rawvalues"></div></div></section>'
+    raw = {"P":{}, "D":{}}
+    for item in samples:
+        key=item["target_id"]
+        if key in raw:
+            for line in item.get("samples",[]):
+                try:
+                    label,value=line.rsplit(None,1)
+                    v=float(value)
+                    if math.isfinite(v):
+                        raw[key].setdefault(label,[]).append([round(item["timestamp_unix"]-start,3),v])
+                except ValueError:
+                    continue
+    h += '<section id="requests"><h2>逐请求明细</h2><select id="field"></select><div class="legend"><span><i class="dot" style="background:#008a73"></i>常规请求</span><span><i class="dot" style="background:#d18428"></i>超过 P95</span><span id="p95"></span></div><canvas id="scatter"></canvas><p id="pick">点击散点定位请求，横轴为完成时间。</p><button id="prev">上一页</button> <button id="next">下一页</button> <span id="page"></span><div id="details" class="scroll"></div></section>'
+    h += '<section><h2>采集覆盖与开销</h2>'
+    coverage=[]
+    for target in info.get("targets",[]):
+        key=target["target_id"]
+        g=[s for s in samples if s["target_id"]==key]
+        coverage.append([key,len(g),sum("error" in s for s in g),sum(s.get("complete")==False for s in g),sum(len(s.get("events",[])) for s in g)])
+    h+=table(["来源","快照","错误","不完整","事件"],coverage)
+    usage=info.get("collector",{})
+    h+=table(["采样间隔 s","采集 CPU s","子进程 CPU s","峰值 RSS MiB","nice"],[[info.get("interval_s"),usage.get("cpu_seconds"),usage.get("child_cpu_seconds"),usage.get("peak_rss_kib",0)/1024,usage.get("nice")]])
+    observation = meta.get("process_observation") or {}
+    if observation:
+        h += table(["记录的进程快照数","启动观察线程 CPU ms","辅助进程 CPU ms"],[[
+            len(observation.get("processes", [])),
+            observation["cpu_seconds"]*1000 if "cpu_seconds" in observation else None,
+            observation["helper_cpu_seconds"]*1000 if "helper_cpu_seconds" in observation else None]])
+    h+='<p>采集器独立运行。单轮资源读数不能用于推断性能损耗比例。</p></section>'
+    h += replay(meta)
+    h = h.replace("</style>", """[role=tabpanel]{margin-top:14px}
+    [role=tabpanel] [hidden]{display:none!important}
+    [role=tabpanel] .pair.single{grid-template-columns:minmax(0,1fr)}
+    [data-node]{min-width:0}[data-node=D] .bin i{background:#617698}
+    .specs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:16px 0}
+    .spec{background:#f5f8f9;border-radius:10px;padding:16px 18px;min-width:0}
+    .spec h3{margin:0 0 12px;color:#086f60;font-size:15px}
+    .spec dl{display:grid;grid-template-columns:max-content minmax(0,1fr);margin:0;gap:8px 12px;font-size:13px}
+    .spec dt{color:#627781}.spec dd{margin:0;text-align:right;overflow-wrap:anywhere;white-space:pre-line;font-weight:500}
+    #replay details .spec dd{text-align:left}#replay details details{margin-left:18px}
+    .snapshot-row{margin:14px 0 5px}#scriptsZip{padding:7px 12px;border-radius:6px;text-decoration:none}
+    #scriptsZip,.copy-launch{background:#e5f5ef;color:#006b59;font-size:13px;font-weight:600}
+    .copy-launch:hover{background:#ccece1}
+    #replay pre{white-space:pre-wrap;overflow-wrap:anywhere}
+    @media(max-width:1020px){.specs{grid-template-columns:1fr}}
+    #balanceSummary{display:flex;flex-wrap:wrap;gap:14px;margin:14px 0}
+    #loads .P{--ink:#008a73}#loads .D{--ink:#617698}
+    .balanceCard{flex:1 1 290px;border-left:4px solid var(--ink);padding:12px 16px;background:#f5f8f9;border-radius:5px}
+    .balanceCard strong,.balanceCard b{color:var(--ink)}.balanceCard b{margin-left:18px}
+    .balanceCard span{display:block;margin-top:5px;font-size:13px}
+    #balancePlot{display:flex;height:180px;margin:34px 0 44px;background:repeating-linear-gradient(to top,#e3eaee 0 1px,transparent 1px 25%)}
+    .dpGroup{position:relative;display:flex;flex:1;justify-content:center;gap:4%;padding:0 5px}
+    .dpName{position:absolute;bottom:-30px;font-size:13px}
+    .dpSlot{position:relative;width:46%;max-width:98px;display:flex;align-items:end}
+    .dpColumn{position:relative;background:var(--ink);width:100%;border-radius:5px 5px 0 0}
+    .dpColumn span{position:absolute;bottom:100%;width:100%;text-align:center;font-size:12px;white-space:nowrap;color:var(--ink);font-weight:600}
+    .dpSlot:hover .dpColumn{opacity:.8}
+    #tokens [hidden]{display:none!important}
+    #tokens .switch,#rankLegend{flex-wrap:wrap}
+    #tokens #tabs{margin:14px 0 10px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+    #tokens #tabs button{white-space:nowrap}
+    #tokens #tabs:has(button[hidden]){grid-template-columns:repeat(3,1fr)}
+    @media(max-width:540px){#tokens #tabs{grid-template-columns:repeat(3,1fr)}#tokens #tabs button{font-size:12px;padding:6px 1px}}
+    #tokens button{padding:6px 9px}
+    #rankLegend{display:flex;gap:6px;margin-bottom:6px}
+    #rankLegend button{display:flex;align-items:center;gap:6px;font-size:12px}
+    #rankLegend i{height:3px;width:18px}
+    #rankLegend [aria-pressed=false]{opacity:.5;text-decoration:line-through}
+    .length-bin{cursor:crosshair;outline:none}
+    .length-bin:is(:hover,:focus) rect.bar-fill{opacity:.76;stroke:#143944;stroke-width:2}
+    .length-bin:is(:hover,:focus) .hit{fill:#edf4f5}
+    .roles button{white-space:nowrap}.roles button:focus-visible{outline:2px solid #09816d}
+    @media(max-width:540px){.roles button{font-size:12px;padding:7px 8px}}
+    </style>""")
+    h = h.replace('<section>', '<section class="card">').replace('<section id=', '<section class="card" id=')
+    h+='<footer>BenchVision ZIP · SHA-256 '+digest+'</footer></main><script>const balance='+json.dumps(balance,allow_nan=False).replace("<","\\u003c")+";const payload="+json.dumps([data["requests"],points,seconds,raw,[[s["timestamp_unix"]-start,s["devices"]] for s in devices]],allow_nan=False).replace("<","\\u003c")+";"+JS+"</script>"
+    with Path(args.output).open("x",encoding="utf-8") as f:
+        f.write(h)
+    return 0
+
+
+STYLE = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BenchVision · 单次压测 · PD</title>\n<style>\n*{box-sizing:border-box}body{margin:0;background:#f3f6f7;color:#172f39;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;font-variant-numeric:tabular-nums}header{background:#102e36;color:white}main,.top{max-width:1210px;margin:auto;padding:0 30px}.top,.row,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.top{height:66px;font-weight:600}.logo{font-size:19px;letter-spacing:-.6px}.logo i{background:#54ddbc;display:inline-block;width:6px;height:21px;transform:skew(-16deg);margin:0 20px 0 6px;box-shadow:9px 0 #83aaf9;vertical-align:-3px}.top small{color:#b9d0d4;font-weight:400}.tag{color:#a9f6d9;border:1px solid #416067;border-radius:22px;padding:4px 13px;font:12px monospace}h1{font-size:31px;margin:3px 0;letter-spacing:-1px}h2{font-size:18px;margin:0 0 4px}p{margin:3px 0}.muted,small{color:#637880;font-size:13px}.over{color:#057862;font-size:11px;letter-spacing:1.8px;font-weight:700}.hero{margin:30px 0 20px}nav{display:flex;gap:26px;border-bottom:1px solid #d6e0e3;margin-bottom:20px}button{cursor:pointer;border:0;background:none;color:#566d77;padding:7px 12px;font:inherit;border-radius:6px}nav button{padding:12px 0;border-radius:0;border-bottom:3px solid transparent}button.active{background:white;color:#087664;font-weight:600;box-shadow:0 1px 4px #193b4215}nav button.active{border-color:#09816d;background:none;box-shadow:none}.switch{display:inline-flex;background:#e9eff1;padding:3px;border-radius:9px;font-size:13px}button:hover{color:#006952;background:#e2f3ef}.card,.kpi{background:white;border:1px solid #dce5e8;border-radius:14px;padding:21px 23px;min-width:0}.card{margin:16px 0}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.kpi b{font-size:30px;display:block;letter-spacing:-1px;margin:4px 0}.kpi:first-child{background:#103d42;color:white;border-color:transparent}.kpi:first-child small{color:#abdbd4}.kpi:first-child b{color:#84efcc}.cols{display:grid;grid-template-columns:1.7fr 1fr;gap:16px}.cols>.card{margin-bottom:0}.legend{justify-content:flex-start;font-size:12px;margin:17px 0 3px;gap:18px}.dot{width:9px;height:9px;border-radius:50%;display:inline-block;margin-right:6px}.plot{width:100%;position:relative}svg{display:block;width:100%;overflow:visible}svg text{font:12px -apple-system,sans-serif;fill:#617781}.hint{background:#edf7f4;color:#176755;border-radius:8px;padding:10px 14px;margin-top:12px;font-size:13px}.bar{height:9px;background:#edf2f4;border-radius:6px;margin:8px 0 20px}.bar div{height:100%;border-radius:6px}.scroll{overflow:auto}table{border-collapse:collapse;text-align:right;white-space:nowrap;width:100%;font-size:13px}td,th{padding:11px 10px;border-bottom:1px solid #e6edef}th{font-weight:500;color:#687c84}td:first-child,th:first-child{text-align:left}tr.sel{background:#eff9f6}select{border:1px solid #d3e1e3;border-radius:7px;padding:7px;color:inherit;background:#fff;font:inherit}#tip{position:fixed;pointer-events:none;background:#102e36;color:white;padding:11px 14px;font-size:12px;border-radius:8px;box-shadow:0 4px 12px #122b3533;z-index:2}footer{margin:24px 0 40px;font-size:12px;color:#688087;overflow-wrap:anywhere}details{margin:12px 0}summary{cursor:pointer}code{overflow-wrap:anywhere}a{color:#087664}.outline{border:1px solid #d3dfe2;background:white;font-size:13px}strong{font-weight:650}.number{font-size:17px;font-weight:650}.cards8{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}.device{border:1px solid #dfe9eb;border-radius:10px;padding:14px}.device b{font-size:21px}.device .bar{margin-bottom:7px} @media(max-width:900px){.cols{display:block}.grid,.cards8{grid-template-columns:repeat(2,1fr)}.top,main{padding:0 15px}.card,.kpi{padding:15px}.top small{display:none}nav{gap:16px}h1{font-size:25px}.kpi b{font-size:24px}.plot{min-width:525px}}@media print{button,.switch,nav{display:none}.card,.kpi{break-inside:avoid}body{background:white}*{print-color-adjust:exact}}\n</style>\n<style>.hero{margin-bottom:16px}.spark{display:flex;align-items:center;gap:8px;font-size:12px}.label{background:#def3ed;color:#086c58;border-radius:6px;padding:4px 9px;font-size:12px}.kpi b{margin:2px 0 0}.kpi{padding:17px 21px}.em{color:#027761}.cols{grid-template-columns:1.6fr 1fr}.mini{display:flex;margin:16px 0;gap:4px;height:13px;border-radius:4px;overflow:hidden}.mini div{min-width:2px}.numb{font-size:22px;font-weight:650}.space{margin:18px 0 10px}td{font-family:ui-monospace,monospace}td:first-child{font-family:inherit}.sub{border-top:1px solid #e5ebef;margin-top:12px;padding-top:10px}.chip{background:#e9eff1;padding:3px 9px;border-radius:5px;color:#46616e}.plot svg{cursor:crosshair}.hist svg{min-width:300px}.hist{margin:13px 0 7px}.hist rect:hover{fill:#d69136}#plot{min-width:470px}.smallrow{padding:7px 0;border-bottom:1px solid #eef2f4}.smallrow:last-child{border:0}.smallrow span{color:#607782}#detail td{padding:7px 10px}#tip{max-width:240px}.kpi small{display:block;margin-top:3px} @media(max-width:650px){.hero{margin:16px 0}.top{height:55px}.kpi{padding:14px}.kpi b{font-size:22px}.kpi small{font-size:11px}.hero h1{font-size:22px}.switch{font-size:12px}button{padding:6px 9px}.cols{display:block}.over{font-size:10px}}@media print{.cols{display:block}.card{break-inside:avoid}.top{color:black}.kpi:first-child b{color:#00846b}}#browse td:nth-child(2){text-align:left;white-space:normal;overflow-wrap:anywhere;min-width:220px;max-width:440px}#browse td{font-size:12px;vertical-align:top}#browse small{font-size:11px}html{scroll-behavior:smooth}.jump{display:flex;gap:18px;flex-wrap:wrap;margin:16px 0}.jump a{text-decoration:none;font-size:13px}</style><style>\n.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}\n.pair article{margin:0}.pair article:first-child{border-top:3px solid #008a73}.pair article:last-child{border-top:3px solid #617698}\nsection p{color:#637880;font-size:13px;margin-top:10px}.scroll{margin:10px 0}select,input{max-width:100%;margin:4px 0}input{border:1px solid #d3e1e3;border-radius:7px;padding:8px;font:inherit}\npre{background:#f4f8f9;overflow:auto;padding:15px;border-radius:9px;font-size:12px;max-height:450px}\nsummary{color:#087664}details{border-top:1px solid #e6edef;padding-top:12px}\n.bin{display:grid;grid-template-columns:105px 1fr 50px;gap:10px;align-items:center;font-size:13px;margin:9px 0;text-align:right}.bin i{height:8px;background:#008a73;border-radius:6px}.pair>:last-child .bin i{background:#617698}\n#scatter{display:block;cursor:crosshair;width:100%;height:270px;margin:18px 0}tr.mark{background:#def3ed}\n#details tr:first-child{color:#687c84}#prev,#next{border:1px solid #d3dfe2}#page{font-size:13px;color:#637880}\n#pick,#rawvalues{background:#edf7f4;padding:10px 14px;border-radius:8px;margin:12px 0;color:#176755}\n#chart svg,#histogram svg{height:235px}#chart svg text{font-size:12px}#histogram svg{cursor:crosshair}\n#chart,#servers,#rawplot,#hwplot{margin:12px 0;overflow:auto}#servers svg,#rawplot svg,#hwplot svg{min-width:735px}\n#chart svg{min-width:540px}#histogram rect:hover{fill:#d18428}.cols{margin-bottom:16px}h3{font-size:15px}\n.card{scroll-margin-top:15px}.switch{flex-wrap:wrap}.chip{font-size:12px}#series{display:none}\n@media(max-width:900px){.pair{grid-template-columns:1fr}.kpi{padding:14px;overflow-wrap:anywhere}.top .tag{font-size:10px}.grid{gap:9px}.kpi b{font-size:clamp(17px,5vw,24px)}.cols>.card{margin-bottom:14px}#chart svg,#histogram svg{height:auto}.bin{grid-template-columns:90px 1fr 42px}}\n</style>'
+STYLE += """<style>
+.deployment,.latency-cards{display:grid;gap:14px}
+.deployment{grid-template-columns:1fr 1.5fr 1.5fr;padding:14px 22px;background:#fff;border:1px solid #dce5e8;border-radius:12px}
+.deployment div{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.deployment div+div{padding-left:20px;border-left:1px solid #dce5e8}
+.deployment div:nth-child(2) strong{color:#087664}.deployment div:last-child strong{color:#52698c}
+.latency-cards{margin-top:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.latency-cards article{background:white;border:1px solid #dce5e8;border-radius:14px;padding:16px 22px}
+.latency-cards article>small{float:right}
+.latency-cards article>div{display:grid;grid-template-columns:repeat(3,1fr);margin-top:10px}
+.latency-cards b{display:block;font-size:clamp(16px,1.7vw,23px);letter-spacing:-.4px}
+.latency-cards article>div>div+div{border-left:1px solid #e0e8eb;padding-left:16px}
+@media(max-width:950px){.deployment,.latency-cards{grid-template-columns:1fr}
+.deployment div+div{border:none;padding:0}.deployment div{justify-content:space-between}
+.latency-cards article{padding:14px}.latency-cards article>div>div+div{padding-left:7px}
+.latency-cards b{font-size:clamp(13px,3.7vw,20px)}}
+</style>"""
+JS = r"""
+const [all,points,duration,raw,hwdata]=payload,rows=all.filter(r=>!r.error),$=id=>document.getElementById(id)
+"""
+PLOT_JS = r"""
+for(const button of document.querySelectorAll('.copy-launch')){
+ const original=button.textContent
+ let reset
+ button.onclick=async()=>{
+  const block=button.closest('.recorded-command').querySelector('pre')
+  let copied=false
+  try{
+   await navigator.clipboard.writeText(block.textContent)
+   copied=true
+  }catch{
+   const selection=window.getSelection(),range=document.createRange()
+   range.selectNodeContents(block)
+   selection.removeAllRanges()
+   selection.addRange(range)
+   try{copied=document.execCommand('copy')}catch{}
+   if(copied)selection.removeAllRanges()
+  }
+  button.textContent=copied?'已复制':'已选中，请手动复制'
+  clearTimeout(reset)
+  reset=setTimeout(()=>button.textContent=original,2200)
+ }
+}
+function menu(id,opts,change){for(let [k,v] of Object.entries(opts))$(id).add(new Option(v,k));$(id).onchange=change}
+const tip=document.createElement('div')
+tip.id='tip'
+tip.hidden=true
+tip.style.cssText='max-width:min(350px,90vw);overflow-wrap:anywhere;white-space:pre-line;font-variant-numeric:tabular-nums;line-height:1.8'
+document.body.append(tip)
+let activeGuide
+function hideTip(){
+ tip.hidden=true
+ if(activeGuide)activeGuide.replaceChildren()
+}
+window.addEventListener('scroll',()=>{if(!activeGuide?.parentElement?.matches(':hover'))hideTip()},true)
+window.addEventListener('resize',hideTip)
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hideTip()})
+function addGuide(id,groups,x,y,width,labels){
+ const svg=$(id).querySelector('svg'),ns=svg.namespaceURI
+ const guide=document.createElementNS(ns,'g')
+ guide.style.pointerEvents='none'
+ svg.append(guide)
+ svg.style.cursor='crosshair'
+ const visible=groups.map(g=>g.filter(([t])=>t>=0&&t<=duration))
+ function move(e){
+  const loc=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())
+  if(loc.x<68||loc.x>width-34||loc.y<10||loc.y>201){hideTip();return}
+  const time=(loc.x-75)*duration/(width-116)
+  const nearest=visible.map(g=>g.reduce((a,b)=>!a||Math.abs(b[0]-time)<Math.abs(a[0]-time)?b:a,null))
+  const anchor=nearest.find(Boolean)
+  if(!anchor){hideTip();return}
+  hideTip()
+  activeGuide=guide
+  function mark(tag,attrs){
+   const el=document.createElementNS(ns,tag)
+   for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v)
+   guide.append(el)
+  }
+  mark('line',{x1:x(anchor[0]),x2:x(anchor[0]),y1:16,y2:192,stroke:'#597983','stroke-dasharray':'4 3'})
+  const name=k=>$(k).selectedOptions[0]?.textContent||''
+  const title=id==='chart'?name('series').split(' ·')[0]:id==='hwplot'?name('card')+' · '+name('hw'):name('side')+' · '+name('key')
+  const lines=[title]
+  nearest.forEach((point,j)=>{
+   const role=labels?.[j]?labels[j]+'　':''
+   if(!point){lines.push(role+'无采样');return}
+   const [t,v,window]=point
+   const label=window||t.toFixed(3)+' s'
+   const value=Number.isFinite(v)?v.toLocaleString('zh-CN',{maximumSignificantDigits:id==='rawplot'?15:7}):'缺失'
+   const unit=id==='chart'&&Number.isFinite(v)?($('series').value.endsWith('_ratio')?'%':$('series').value==='spec_acceptance_length'?' tokens':''):''
+   lines.push(role+label+'　'+value+unit)
+  })
+  tip.textContent=lines.join('\n')
+  tip.hidden=false
+  const w=tip.offsetWidth,h=tip.offsetHeight
+  tip.style.left=Math.max(6,e.clientX+w+22>innerWidth?e.clientX-w-14:e.clientX+14)+'px'
+  tip.style.top=Math.max(6,Math.min(innerHeight-h-8,e.clientY-h-12))+'px'
+ }
+ svg.onpointermove=svg.onpointerdown=move
+ svg.onpointerleave=svg.onpointercancel=hideTip
+}
+function plot(id,groups,labels,colors=['#008a73','#617698'],compare=false){
+ hideTip()
+ const flat=groups.flat().filter(p=>p[0]>=0&&p[0]<=duration&&Number.isFinite(p[1]))
+ if(!flat.length){$(id).textContent='暂无有效采样';return}
+ const width=id==="chart"?600:1030;let max=id==="chart"&&$('series').value.endsWith('_ratio')?100:Math.max(...flat.map(p=>p[1]))||1,x=t=>75+(width-116)*t/duration,y=v=>192-170*v/max
+ let s='<svg viewBox="0 0 '+width+' 225">'
+ for(let i=0;i<=4;i++){let v=max*i/4,t=i*duration/4;s+='<path stroke="#dfe8e8" d="M75 '+y(v)+'H'+(width-41)+'"/><text text-anchor="end" x="67" y="'+(y(v)+4)+'">'+Number(v.toFixed(2))+'</text><text text-anchor="middle" x="'+x(t)+'" y="217">'+t.toFixed(1)+' s</text>'}
+ groups.forEach((g,j)=>{
+  let path='',command='M'
+  for(const [t,v] of g){
+   if(!Number.isFinite(v)||t<0||t>duration){command='M';continue}
+   path+=command+x(t)+' '+y(v);command='L'
+  }
+  if(path)s+='<path class="trace" fill="none" stroke="'+colors[j%colors.length]+'" stroke-width="2" stroke-linejoin="round" '+(compare&&j===1?'stroke-dasharray="6 4"':'')+' d="'+path+'"/>'
+ })
+ $(id).innerHTML=s+'</svg>'
+ addGuide(id,groups,x,y,width,labels)
+}
+"""
+JS += PLOT_JS + r"""
+const palette=['#008a73','#526da1','#ce7819','#9f5598','#348fb2','#b84349','#70832e','#6044bb']
+const metrics={prompt:'输入 TPS',computed_tps:'未命中 TPS',output:'输出 TPS',qps:'完成 QPS',num_requests_running:'Running',num_requests_waiting:'Waiting',
+ kv_cache_usage_perc:'KV 使用率 %',transfer_bytes_per_s:'KV 传输 B/s',mean_transfer_ms:'平均传输 ms',
+ local_hit_ratio:'前缀缓存命中率',spec_acceptance_ratio:'投机接收率',spec_acceptance_length:'投机接收长度'}
+const clientKeys=['prompt','output','qps']
+let side='both',scope='total'
+const muted={P:new Set(),D:new Set()}
+function pressed(btn,active){
+ btn.classList.toggle('active',active)
+ btn.setAttribute('aria-pressed',String(active))
+}
+function trend(){
+ const client=side==='client',k=$('series').value
+ $('windowLabel').hidden=!client
+ const both=side==='both',peak=k==='kv_cache_usage_perc',mean=k==='mean_transfer_ms'
+ const ratio=k.endsWith('_ratio'),length=k==='spec_acceptance_length'
+ $('scope').hidden=client||both
+ $('scope').firstElementChild.textContent=ratio||length?'全部 DP 汇总':peak?'DP 最大值':mean?'全部 DP 均值':'全部 DP 合计'
+ $('rankLegend').replaceChildren()
+ for(const b of $('source').children)pressed(b,b.dataset.side===side)
+ for(const b of $('scope').children)pressed(b,b.dataset.mode===scope)
+ for(const b of $('tabs').children){
+  b.hidden=client&&!clientKeys.includes(b.dataset.key)
+  pressed(b,b.dataset.key===k)
+ }
+ if(client){
+  $('basis').textContent='按请求完成时间统计'
+  $('hint').textContent='悬停查看窗口读数，末窗按实际时长折算。'
+  const w=+$('windowSize').value,a=Array(Math.ceil(duration/w)).fill(0)
+  for(const r of rows)a[Math.min(a.length-1,Math.floor(r.end/w))]+=k==='qps'?1:r[k]
+  plot('chart',[a.map((v,i)=>[i*w+Math.min(w,duration-i*w)/2,v/Math.min(w,duration-i*w),i*w+"–"+Number(Math.min(duration,(i+1)*w).toFixed(3))+" s"])])
+  return
+ }
+ const key=({prompt:'prompt_tps',output:'generation_tps'})[k]||k
+ const basis=ratio?'区间命中或接收占比 · %':length?'平均接收长度 · tokens':peak?'各 DP 最大值':mean?'按传输次数加权平均':k.startsWith('num_')?'采样时刻请求数':'采样区间平均速率'
+ $('basis').textContent=(both?'P 与 D 分别汇总':side+' 端')+' · '+(!both&&scope==='ranks'&&(peak||mean||ratio||length)?'各 DP 独立读数':basis)
+ $('hint').textContent=({local_hit_ratio:'本地 Prefix Cache 命中 token 数 ÷ 查询 token 数，不含外部 KV 命中。',spec_acceptance_ratio:'接收的草稿 token 数 ÷ 提出的草稿 token 数。未上报或没有草稿时留空。',spec_acceptance_length:'每轮平均接收长度 = 1 + 接收的草稿 token 数 ÷ 草稿轮数，包含奖励 token。',computed_tps:'每秒由本端计算的输入 token 数。缺少分来源计数时，用输入量减去缓存命中量估算。',num_requests_running:'Running 为正在执行的请求数。',num_requests_waiting:'Waiting 为正在排队的请求数。',kv_cache_usage_perc:'KV 使用率按百分比显示。',mean_transfer_ms:'没有传输事件的区间不计算平均耗时。'})[k]||'服务端计数器按实际采样间隔折算，P、D 分开统计。'
+ const reading=v=>ratio&&Number.isFinite(v)?v*100:v
+ const lines=[],labels=[],colors=[]
+ if(both||scope==='total'){
+  for(const role of both?['P','D']:[side]){
+   const color=palette[role==='P'?0:1]
+   const line=points[role].map(p=>[p.t,reading(p[key])])
+   lines.push(line);labels.push(role+(ratio||length?' 汇总':peak?' 最大值':mean?' 均值':' 合计'));colors.push(color)
+   if(both){
+    const tag=document.createElement('span')
+    tag.style.cssText='color:'+color+';font-size:13px;margin-right:16px;font-weight:600'
+    tag.textContent=(role==='P'?'━  ':'┅  ')+(role==='P'?'P · Prefill':'D · Decode')+(line.some(([t,v])=>t>=0&&t<=duration&&Number.isFinite(v))?'':'（无有效采样）')
+    $('rankLegend').append(tag)
+   }
+  }
+ }else{
+  const data=points[side],ranks=[...new Set(data.flatMap(p=>Object.keys(p.dp)))].sort((a,b)=>a-b)
+  $('hint').textContent+=' 点击图例可隐藏或恢复曲线。'
+  ranks.forEach((rank,i)=>{
+   const color=palette[i%palette.length],btn=document.createElement('button')
+   const visible=!muted[side].has(rank)
+   btn.innerHTML='<i style="background:'+color+'"></i>'
+   btn.append('DP '+rank);btn.setAttribute('aria-pressed',String(visible))
+   btn.onclick=()=>{
+    if(visible&&ranks.filter(r=>!muted[side].has(r)).length===1)return
+    if(visible)muted[side].add(rank);else muted[side].delete(rank)
+    trend()
+   }
+   $('rankLegend').append(btn)
+   if(!visible)return
+   lines.push(data.map(p=>[p.t,reading(p.dp[rank]?.[key])]))
+   labels.push(side+' · DP '+rank);colors.push(color)
+  })
+ }
+ plot('chart',lines,labels,colors,both)
+}
+menu('series',metrics,trend)
+$('windowSize').onchange=trend
+for(const [key,label] of Object.entries(metrics)){
+ const b=document.createElement('button');b.textContent=label;b.dataset.key=key
+ b.onclick=()=>{$('series').value=key;trend()}
+ $('tabs').append(b)
+}
+for(const b of $('source').children)b.onclick=()=>{
+ side=b.dataset.side
+ if(side==='client'&&!clientKeys.includes($('series').value))$('series').value='prompt'
+ trend()
+}
+for(const b of $('scope').children)b.onclick=()=>{scope=b.dataset.mode;trend()}
+trend()
+const widthSec=Math.max(.001, Math.ceil(Math.max(...rows.map(r=>r.e2e_s))*1000/16)/1000)
+const bins=Array(1+Math.floor(Math.max(...rows.map(r=>r.e2e_s))/widthSec)).fill(0)
+rows.forEach(r=>bins[Math.floor(r.e2e_s/widthSec)]++)
+const high=Math.max(...bins),bw=328/bins.length
+let hist='<svg viewBox="0 0 390 215">'
+for(let j=0;j<=4;j++){let v=Math.round(high*j/4),y=186-v/high*158;hist+='<path d="M44 '+y+'H373" stroke="#e2eaeb"/><text text-anchor="end" x="39" y="'+(y+4)+'">'+v+'</text>'}
+bins.forEach((v,j)=>{const hh=v/high*158,x=44+j*bw;hist+='<rect rx="2" x="'+x+'" y="'+(186-hh)+'" width="'+(bw*.83)+'" height="'+hh+'" fill="#617698"><title>'+(j*widthSec).toFixed(3)+'–'+((j+1)*widthSec).toFixed(3)+' s · '+v+' 条</title></rect>';if(!(j%5))hist+='<text x="'+x+'" y="207">'+Number((j*widthSec).toFixed(3))+'</text>'})
+$('histogram').innerHTML=hist+'</svg>'
+function lengthChart(id,key,title,color){
+ const el=$(id),values=rows.map(r=>r[key]),lo=Math.min(...values),hi=Math.max(...values)
+ const span=hi-lo+1,count=Math.min(8,span),bins=Array(count).fill(0)
+ for(const v of values)bins[Math.floor((v-lo)*count/span)]++
+ const step=Math.max(1,Math.ceil(Math.max(...bins)/4/(values.length>=1000?50:1)))*(values.length>=1000?50:1)
+ const edge=i=>lo+Math.ceil(i*span/count)
+ el.innerHTML='<h3>'+title+' · tokens</h3><small>请求数</small><div></div>'
+ const host=el.lastElementChild
+ function draw(){
+  const w=Math.max(260,host.clientWidth),left=42,base=183,slot=(w-left-5)/count,compact=slot<76
+  const y=n=>base-n*156/(4*step)
+  let svg='<svg role="group" aria-label="'+title+'分布" viewBox="0 0 '+w+' '+(compact?259:235)+'">'
+  for(let i=0;i<=4;i++){
+   const n=i*step,t=y(n)
+   svg+='<path stroke="#dce6e8" d="M'+left+' '+t+'H'+(w-5)+'"/><text text-anchor="end" x="35" y="'+(t+4)+'">'+n+'</text>'
+  }
+  const labels=[]
+  bins.forEach((n,i)=>{
+   const x=left+slot*i,c=x+slot/2,low=edge(i),high=edge(i+1)-1
+   const range=low===high?String(low):low+'–'+high
+   const label=title+'　'+range+' tokens　'+n.toLocaleString('zh-CN')+' 条　'+(100*n/values.length).toFixed(2)+'%'
+   labels.push(label)
+   svg+='<g class="length-bin" tabindex="0" aria-label="'+label+'">'
+   svg+='<rect class="hit" fill="transparent" x="'+x+'" y="4" width="'+slot+'" height="'+(base-4)+'"/>'
+   svg+='<rect class="bar-fill" rx="3" fill="'+color+'" x="'+(x+.12*slot)+'" y="'+y(n)+'" width="'+(.76*slot)+'" height="'+(base-y(n))+'"/>'
+   svg+='<text text-anchor="middle" style="font-size:'+(slot<39?10:12)+'px;fill:#183943" x="'+c+'" y="'+(y(n)-6)+'">'+n+'</text>'
+   svg+='<text transform="translate('+c+' 200) rotate('+(compact?-50:0)+')" text-anchor="'+(compact?'end':'middle')+'" style="font-size:11px">'+range+'</text></g>'
+  })
+  host.innerHTML=svg+'</svg>'
+  host.querySelectorAll('.length-bin').forEach((g,i)=>{
+   function show(){
+    const box=g.querySelector('.bar-fill').getBoundingClientRect()
+    tip.textContent=labels[i];tip.hidden=false
+    tip.style.left=Math.max(6,Math.min(innerWidth-tip.offsetWidth-6,box.left+box.width/2-tip.offsetWidth/2))+'px'
+    tip.style.top=Math.max(6,box.top-tip.offsetHeight-22)+'px'
+   }
+   g.onpointerenter=g.onpointerdown=g.onfocus=show
+   g.onpointerleave=g.onblur=hideTip
+  })
+ }
+ let width=0
+ new ResizeObserver(()=>{if(width!==host.clientWidth){width=host.clientWidth;draw()}}).observe(host)
+}
+lengthChart('input','prompt','输入长度','#008a73')
+lengthChart('output','output','输出长度','#617698')
+const cvs=$('scatter'),cols=['index','id','start','end','prompt','output','p_s','ttft_s','tpot_ms','e2e_s','blocks','kv_port','error']
+let dots=[],pg=0,picked=null
+function details(){let table=document.createElement('table');for(let row of [null,...all.slice(pg*10,pg*10+10)]){
+ let tr=table.insertRow();if(row&&row===picked)tr.className='mark'
+ for(let k of cols){let v=row?row[k]:({index:'请求序号',id:'请求 ID',start:'发出 s',end:'完成 s',prompt:'输入',output:'输出',p_s:'P 返回 s',ttft_s:'TTFT s',tpot_ms:'TPOT ms',e2e_s:'耗时 s',blocks:'KV 列表项',kv_port:'KV 端口',error:'错误'})[k];tr.insertCell().textContent=typeof v==='number'&&!Number.isInteger(v)?v.toFixed(4):v??'—'}}
+ $('details').replaceChildren(table);$('page').textContent=(pg+1)+' / '+Math.ceil(all.length/10)}
+$('prev').onclick=()=>{pg=Math.max(0,pg-1);details()};$('next').onclick=()=>{pg=Math.min(Math.ceil(all.length/10)-1,pg+1);details()}
+function scatter(){let k=$('field').value,w=cvs.width=cvs.clientWidth,h=cvs.height=270,c=cvs.getContext('2d'),max=Math.max(...rows.map(r=>r[k]))||1
+ const threshold=rows.map(r=>r[k]).sort((a,b)=>a-b)[Math.ceil(rows.length*.95)-1]
+ let x=t=>50+(w-76)*t/duration,y=v=>230-210*v/max
+ c.font='12px -apple-system,sans-serif';c.fillStyle='#617781';c.textAlign='right'
+ for(let j=0;j<=5;j++){let v=max*j/5;c.fillStyle='#617781';c.fillText(Number(v.toFixed(2)),44,y(v)+4);c.fillStyle='#e2eaeb';c.fillRect(50,y(v),w-76,1)}
+ c.fillStyle='#617781';c.textAlign='center'
+ let steps=w<600?4:8;for(let j=0;j<=steps;j++)c.fillText((duration*j/steps).toFixed(1),x(duration*j/steps),247)
+ c.fillText('完成时间 (s)',w/2,267)
+ dots=rows.map(r=>({x:x(r.end),y:y(r[k]),r}))
+ for(let p of dots){c.fillStyle=p.r[k]>threshold?'#d18428aa':'#008a7360';c.beginPath();c.arc(p.x,p.y,1.65,0,7);c.fill()}
+ c.strokeStyle='#617698';c.setLineDash([5,4]);c.beginPath();c.moveTo(50,y(threshold));c.lineTo(w-26,y(threshold));c.stroke();c.setLineDash([])
+ if(picked){c.strokeStyle='#103d42';c.beginPath();c.arc(x(picked.end),y(picked[k]),7,0,7);c.stroke()}
+ $('p95').textContent='P95 · '+Number(threshold.toFixed(4))}
+menu('field',{ttft_s:'TTFT 秒',p_s:'P 返回 秒',tpot_ms:'TPOT 毫秒',e2e_s:'端到端 秒',prompt:'输入长度',output:'输出长度'},scatter)
+cvs.onclick=e=>{let dist=100;for(let p of dots){let d=(p.x-e.offsetX)**2+(p.y-e.offsetY)**2;if(d<dist){dist=d;picked=p.r}}
+ if(picked){pg=Math.floor(all.indexOf(picked)/10);$('pick').textContent='#'+picked.index+' · '+picked.id;details();scatter()}}
+details();new ResizeObserver(scatter).observe(cvs)
+function hardware(){
+ const k=$('hw').value
+ plot('hwplot',[hwdata.map(([t,devs])=>[t,devs.find(x=>x.index===+$('card').value)?.[k]])])
+}
+for(const id of new Set(hwdata.flatMap(x=>x[1].map(y=>y.index))))$('card').add(new Option('NPU '+id,id))
+$('card').onchange=$('hw').onchange=hardware;hardware()
+function plotRaw(){
+ const a=raw[$('side').value][$('key').value]||[]
+ plot('rawplot',[a]);$('rawvalues').textContent=a.length?'样本 '+a.length+'　首值 '+a[0][1]+'　末值 '+a.at(-1)[1]+'　差值 '+(a.at(-1)[1]-a[0][1]):'无匹配项'
+}
+function keys(){
+ const previous=$('key').value
+ $('key').replaceChildren()
+ for(let k of Object.keys(raw[$('side').value]).sort())if(k.includes($('filter').value))$('key').add(new Option(k,k))
+ if(Object.hasOwn(raw[$('side').value],previous)&&previous.includes($('filter').value))$('key').value=previous
+ plotRaw()
+}
+$('side').onchange=$('filter').oninput=keys;$('key').onchange=plotRaw;keys()
+function drawBalance(role){
+ const roles=role==='both'?['P','D']:[role],index=+$('balanceMetric').value
+ const ids=[...new Set(roles.flatMap(r=>Object.keys(balance[r])))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))
+ const fmt=v=>Number.isFinite(v)?v.toLocaleString('zh-CN',{maximumFractionDigits:3})+(index===4?'%':''):'缺失'
+ const chart=$('balancePlot'),summary=$('balanceSummary')
+ chart.replaceChildren();summary.replaceChildren()
+ const field=$('balanceMetric').selectedOptions[0].textContent
+ function add(parent,tag,cls,text){
+  const el=document.createElement(tag);el.className=cls;el.textContent=text||'';parent.append(el);return el
+ }
+ const maximum=Math.max(0,...roles.flatMap(r=>Object.values(balance[r]).map(a=>a[index]??0)))
+ for(const r of roles){
+  const entries=Object.entries(balance[r]),values=entries.map(([,a])=>a[index])
+  const card=add(summary,'div','balanceCard '+r)
+  add(card,'strong','',r==='P'?'P · Prefill':'D · Decode')
+  if(!values.length||values.some(v=>!Number.isFinite(v))){
+   add(card,'span','','数据不完整，未计算不均衡率');continue
+  }
+  const mean=values.reduce((a,b)=>a+b,0)/values.length,high=Math.max(...values)
+  const top=entries.filter(([,a])=>a[index]===high).map(([id])=>'DP '+id)
+  add(card,'b','',mean?'不均衡率 '+((high/mean-1)*100).toFixed(2)+'%':'全部为 0')
+  add(card,'span','','均值 '+fmt(mean)+'　最高 '+fmt(high)+' · '+(top.length===values.length?'所有 DP 相同':top.join('、')))
+ }
+ if(!ids.length){chart.textContent='本轮未采集到 DP 数据';return}
+ chart.style.minWidth=(ids.length*roles.length*93)+'px'
+ for(const id of ids){
+  const group=add(chart,'div','dpGroup')
+  add(group,'strong','dpName','DP '+id)
+  for(const r of roles){
+   const v=balance[r][id]?.[index],label=fmt(v)
+   const slot=add(group,'div','dpSlot '+r)
+   slot.tabIndex=0
+   const bar=add(slot,'div','dpColumn')
+   bar.style.height=(maximum&&v?100*v/maximum:0)+'%'
+   add(bar,'span','',label)
+   const desc=r+' · DP '+id+'　'+field+'　'+label
+   slot.setAttribute('aria-label',desc)
+   slot.onpointerenter=slot.onfocus=()=>{
+    const box=bar.getBoundingClientRect()
+    tip.textContent=desc;tip.hidden=false
+    tip.style.left=Math.max(6,Math.min(innerWidth-tip.offsetWidth-6,box.left+box.width/2-tip.offsetWidth/2))+'px'
+    tip.style.top=Math.max(6,box.top-tip.offsetHeight-30)+'px'
+   }
+   slot.onpointerleave=slot.onblur=hideTip
+  }
+ }
+}
+$('balanceMetric').onchange=()=>drawBalance(document.querySelector('[data-group="load"] .active').dataset.role)
+for(const row of $('stages-panel').querySelectorAll('tr')) {
+ if(row.querySelector('td'))row.dataset.node=row.cells[0].textContent
+}
+for(const list of document.querySelectorAll('.roles')){
+ const key=list.dataset.group,panel=$(key+'-panel'),tabs=[...list.children]
+ function select(tab){
+  const role=tab.dataset.role
+  for(const button of tabs){
+   button.classList.toggle('active',button===tab)
+   button.setAttribute('aria-selected',String(button===tab))
+   button.tabIndex=button===tab?0:-1
+  }
+  panel.setAttribute('aria-labelledby',tab.id)
+  for(const node of panel.querySelectorAll('[data-node]'))node.hidden=role!=='both'&&node.dataset.node!==role
+  panel.querySelector('.pair')?.classList.toggle('single',role!=='both')
+  if(key==='load')drawBalance(role)
+  if(key==='raw'){$('side').value=role;keys()}
+ }
+ tabs.forEach((tab,i)=>{
+  tab.onclick=()=>select(tab)
+  tab.onkeydown=e=>{
+   const next={ArrowRight:(i+1)%tabs.length,ArrowLeft:(i+tabs.length-1)%tabs.length,Home:0,End:tabs.length-1}[e.key]
+   if(next===undefined)return
+   e.preventDefault();tabs[next].focus();select(tabs[next])
+  }
+ })
+ select(list.querySelector('.active'))
+}
+$('csv').onclick=()=>{
+ const fields=Object.keys(Object.assign({},...all))
+ const csv=[fields.join(','),...all.map(r=>fields.map(k=>{let v=String(r[k]??'');if(/^[=+@-]/.test(v))v="'"+v;return '"'+v.replaceAll('"','""')+'"'}).join(','))].join('\n')
+ let a=document.createElement('a');a.download='requests.csv';a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)
+}
+"""
+
+
+def render_metrics(args, data, samples):
+    """Only plot what a stock command actually emitted."""
+    from .auto_report import summary
+    info = data.get("metrics_timeseries") or {}
+    metrics = data.get("metrics") or {}
+    fields = summary(data)
+    title = escape(data["run_id"])
+    h = STYLE+f'<header><div class="top"><div class="logo">BenchVision</div>{title}</div></header><main>'
+    h += '<h1>单次压测 · '+escape(str(fields.get("model") or title))+'</h1>'
+    if data.get("client_only"):
+        h += '<p>客户端结果 · 服务端身份或就绪状态未验证。</p>'
+    if any(deployment_nodes(data).values()):
+        h += deployment(data)[1]
+    def throughput(name):
+        rate = metrics.get(name+"_throughput")
+        tokens = metrics.get("total_"+name+"_tokens")
+        if rate is None and tokens is not None and fields["seconds"]:
+            return tokens/fields["seconds"]
+        return rate
+    cards = [("吞吐 · QPS",fields["qps"]),("成功请求",fields["done"]),
+             ("输入 TPS",throughput("input")),("输出 TPS",throughput("output"))]
+    h += '<div class="grid" style="margin-top:14px">'+''.join(
+        f'<article class="kpi">{key}<b>{fmt(value)}</b></article>' for key,value in cards)+'</div>'
+    h += latency_cards(data.get("requests") or [],metrics)
+    h += '<p>仅显示已采集的数据。未记录的逐请求事件与服务端指标无法还原。</p>'
+    h += '<section class="card"><h2>压测结果</h2>'+table(["指标","数值"],[
+        (k,v) for k,v in metrics.items() if isinstance(v,(float,int))])+'</section>'
+    lengths=[]
+    for k in ("input_lens","output_lens","ttfts","latencies","tpots"):
+        vals = [v for v in metrics.get(k,[]) if isinstance(v,(float,int))]
+        if vals:
+            lengths.append([k]+distribution(vals))
+    if lengths:
+        h+='<section class="card"><h2>客户端分布</h2>'+table(["字段","均值","最小","P50","P90","P95","P99","最大"],lengths)+'</section>'
+    start = min((s["timestamp_unix"] for s in samples),default=0)
+    groups={}
+    for s in samples:
+        for k,v in s.get("rates",{}).items():
+            name = {"local_hit_ratio":"前缀缓存命中率 %", "spec_acceptance_ratio":"投机接收率 %",
+                    "spec_acceptance_length":"投机接收长度 (tokens)"}.get(k,k)
+            groups.setdefault(s["target_id"]+" / "+name,[]).append(
+                [s["timestamp_unix"]-start,v*100 if name.endswith("%") else v])
+    h+='<section class="card"><h2>服务端时序</h2><select id="rate"></select><div id="rates"></div></section>'
+    commands, files = command_details(data)
+    h += '<section class="card" id="replay"><h2>复现配置</h2>'+commands+script_details(data,files)+'</section>'
+    for title,value in [("采集覆盖与开销",info),("运行参数",data.get("config") or {}),("客户端原始结果",metrics),("采样异常与事件",[s for s in samples if s.get("events") or s.get("error")])]:
+        h+='<section class="card"><details><summary>'+title+'</summary><pre>'+escape(json.dumps(value,ensure_ascii=False,indent=2))+'</pre></details></section>'
+    duration = max([1]+[s["timestamp_unix"]-start for s in samples])
+    h+="</main><script>const $=id=>document.getElementById(id),duration="+str(duration)+",groups="+json.dumps(groups,allow_nan=False).replace("<","\\u003c")+";"+PLOT_JS
+    h+="""
+function draw(){plot('rates',[groups[$('rate').value]||[]])}
+menu('rate',Object.fromEntries(Object.keys(groups).map(k=>[k,k])),draw);draw()
+</script>"""
+    with Path(args.output).open("x", encoding="utf-8") as stream:
+        stream.write(h)
+    return 0

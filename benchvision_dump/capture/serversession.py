@@ -72,7 +72,9 @@ def start(argv, target: dict) -> None:
     except Exception:
         pass
 
+    from . import reproduction
     session = {
+        "reproduction": reproduction.current(),
         "schema_version": 1,
         "type": "server_session",
         "id": sid,

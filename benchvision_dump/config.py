@@ -23,9 +23,6 @@ _ENV_KEY_MAP = {
     "BMV_SERVER_DEV_MODE": "server_dev_mode",
     "BMV_STALE_HOURS": "stale_hours",
     "BMV_VCS_EXTRA_DIRS": "vcs_extra_dirs",
-    "BMV_UPLOAD_URL": "upload_url",
-    "BMV_UPLOAD_TOKEN": "upload_token",
-    "BMV_UPLOAD_HEADERS": "upload_headers",
 }
 
 _settings_cache: dict | None = None
@@ -63,7 +60,7 @@ def _load_settings() -> dict:
         with open(_settings_file_path(), "r", encoding="utf-8") as f:
             data = json.load(f)
         if isinstance(data, dict):
-            _settings_cache = {k: v for k, v in data.items() if not k.startswith("obs_")}
+            _settings_cache = {k: v for k, v in data.items() if not k.startswith(("obs_", "upload_"))}
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         pass
     return _settings_cache
@@ -127,9 +124,6 @@ _DEFAULT_SETTINGS = {
     "server_dev_mode": True,
     "stale_hours": 6.0,
     "vcs_extra_dirs": [],
-    "upload_url": "",
-    "upload_token": "",
-    "upload_headers": {},
 }
 
 
