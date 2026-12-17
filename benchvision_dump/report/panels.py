@@ -85,6 +85,7 @@ def metadata(root, config, coverage, client, frames):
     workload.update(
         pick(client, "model_id date backend num_prompts max_concurrency request_rate burstiness duration"))
     groups.append(["压测配置", workload])
+    observed_instances = []
     for t in config["targets"]:
         key = t["target_id"]
         ident = next((x.get("identity") for x in ids if x["target_id"] == key), None) or {}
@@ -95,13 +96,19 @@ def metadata(root, config, coverage, client, frames):
         gaps = [x["feature"]+" · "+x["status"] for x in pre.get("checks", [])
                 if x.get("target_id") == key and not x["status"].startswith("available")]
         args = obs.get("argv_tail") or []
+        if args:
+            observed_instances.append(dict(role=t["role"], launch_argv=args))
         groups.append([t["role"]+" / "+key, {
             "实例": t["instance_id"], "Engine": ", ".join(map(str, t["engine_ids"])),
             "启动参数来源": "压测前进程快照" if args else "未采集", **launch(args), "环境变量": env or "未采集",
             "有效抓取 / 已记录时间槽": f"{count} / {len(frames)} · {100*count/len(frames):.1f}%",
             "进程连续性": q["continuity"].get("status", "未核验"), "抓取或解析失败": q.get("fetch_or_parse_failures", "未知"),
             "计数器重置": q.get("counter_resets", "未知"), "预检缺项": ("，".join(gaps) or "无") if "checks" in pre else "未提供"}])
-    return dict(groups=groups, status=result.get("status", "未核验"), interval=config.get("interval_ms", 1000))
+    if observed_instances and not any(m.get("launch_argv") or m.get("tensor_parallel_size")
+                                      for m in b.get("instances", [])):
+        b["instances"] = observed_instances
+    info = dict(groups=groups, status=result.get("status", "未核验"), interval=config.get("interval_ms", 1000))
+    return info, b
 
 
 def eplb(root, config, frames):

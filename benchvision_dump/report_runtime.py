@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parent
 FILES = ("report/assets/charts.js", "report/assets/template.html", "report/assets/catalog.json",
          "report/assets/requests.html", "report/assets/worker.html", "report-view.mjs", "eplb-view.mjs",
-         "panel.html", "eplb-panel.html", "report-style.html", "dynamic/capture_identity.py", "dynamic/config.example.json")
+         "panel.html", "overview-style.html", "overview-heading.html", "eplb-panel.html", "report-style.html", "dynamic/capture_identity.py", "dynamic/config.example.json")
 
 
 def doctor(args):

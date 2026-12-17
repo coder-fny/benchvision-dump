@@ -10,6 +10,7 @@ from pathlib import Path
 
 from ..dynamic.metrics import diff, dumps, interval, number, samples, write
 from ..dynamic.quality import SPEC
+from .overview import lengths, percentile
 
 ASSETS = Path(__file__).with_name("assets")
 CATALOG = json.loads((ASSETS/"catalog.json").read_bytes())
@@ -17,12 +18,6 @@ FIELDS = ("num_requests_running", "num_requests_waiting", "kv_cache_usage_perc",
           "external_prefix_cache_queries_total", "external_prefix_cache_hits_total",
           "generation_tokens_total", *SPEC)
 LOCAL = timezone(timedelta(hours=8))
-
-
-def percentile(values, q):
-    x = (len(values)-1)*q
-    i = int(x)
-    return values[i]+(values[min(len(values)-1, i+1)]-values[i])*(x-i)
 
 
 def client_data(raw):
@@ -279,4 +274,4 @@ def normalize(root, config, coverage):
         write(path, content)
         if path.stat().st_size > 32*1024*1024:
             raise ValueError("报告展示输入超过 32 MiB")
-    return summary, frames, server
+    return summary, frames, server, lengths(raw)
