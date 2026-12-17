@@ -8,7 +8,7 @@
 ![Python](https://img.shields.io/badge/Python-3.9%2B-42658A)
 ![Dependencies](https://img.shields.io/badge/runtime_dependencies-0-374B58)
 
-**[在线体验交互报告](https://coder-fny.github.io/benchvision-dump/demo.html)** · [快速开始](#快速开始) · [本地生成](#试用示例) · [使用指南](docs/guide.md) · [更新说明](docs/releases/0.6.5.md)
+**[在线体验交互报告](https://coder-fny.github.io/benchvision-dump/demo.html)** · [启动脚本示例](https://coder-fny.github.io/benchvision-dump/demo.html#replay) · [快速开始](#快速开始) · [本地生成](#试用示例) · [使用指南](docs/guide.md) · [更新说明](docs/releases/0.6.5.md)
 
 </div>
 
@@ -77,6 +77,8 @@ bvd pd-report demo-1p1d.zip -o demo.html
 ```
 
 打开 `demo.html`，在「请求与吞吐趋势」选择 **双端对比 → Waiting**，悬停在第 33 秒查看两端读数。再切换到 **P · Prefill → 各 DP 多线**，看每个引擎的排队情况。
+
+想看服务怎么启动？打开[复现配置](https://coder-fny.github.io/benchvision-dump/demo.html#replay)，展开「启动与压测命令及环境变量」，分别复制 P、D 和压测命令。也可直接下载脚本 ZIP，里面包含四份 Shell 模板和使用说明。示例使用合成数据，运行前请按实际模型和硬件调整配置。
 
 ## 接入 PD 分离
 

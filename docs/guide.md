@@ -45,6 +45,20 @@ bvd pd-report demo-1p1d.zip -o demo.html
 
 用浏览器打开 `demo.html`。这份[合成归档](../examples/demo-1p1d.zip)有 1,200 条请求。先选 **双端对比 → Waiting**，悬停在第 33 秒，P 端有 52 个请求等待，D 端有 6 个。再选 **P · Prefill → 各 DP 多线**，点击图例逐条隐藏或恢复曲线。
 
+### 体验报告功能
+
+| 入口 | 可以试什么 |
+| --- | --- |
+| [请求与吞吐趋势](https://coder-fny.github.io/benchvision-dump/demo.html#tokens) | 切换客户端、P、D、双端对比。查看未命中 TPS、前缀缓存命中率、KV 传输和 D 端投机接收率、接收长度 |
+| [DP 负载均衡分析](https://coder-fny.github.io/benchvision-dump/demo.html#loads) | 切换请求数、输入量和 KV 占用峰值，比较各 DP 的负载 |
+| [KV 传输观测](https://coder-fny.github.io/benchvision-dump/demo.html#kv) | 核对传输计数与 READ 事件，向下查看各阶段耗时、8 张模拟 NPU 和原始指标 |
+| [逐请求明细](https://coder-fny.github.io/benchvision-dump/demo.html#requests) | 点击散点定位请求，切换延迟与长度，使用页首的导出按钮下载 CSV |
+| [复现配置](https://coder-fny.github.io/benchvision-dump/demo.html#replay) | 展开「启动与压测命令及环境变量」复制命令。展开「查看脚本快照」阅读脚本，或下载完整 ZIP |
+
+脚本包包含 `prefill.sh`、`decode.sh`、`benchmark.sh`、`capture.sh` 和 `README.md`。这些是同机 4+4 卡的命令模板。使用前请替换模型路径，核对设备、地址、端口和连接器兼容性。`capture.sh` 会调用 `benchmark.sh`，两者不需要重复执行。
+
+示例中的请求、环境、进程、设备和耗时全部由[示例生成器](../examples/build_demo.py)构造。在仓库根目录运行 `python -m examples.build_demo` 可重新生成示例 ZIP。曲线用于演示交互，不能作为硬件性能参考。
+
 <details>
 <summary>查看示例报告截图</summary>
 
