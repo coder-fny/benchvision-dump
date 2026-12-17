@@ -1,0 +1,24 @@
+docs/guide.md
+  s_99fc3e31c2c2f2::t_220f8ba85fb507 55
+examples/build_demo.py
+  s_99fc3e31c2c2f2::t_220f8ba85fb507 143-146,164-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "ef950dc1d0abbbde9199afd47ad2e8b9e1ad33a2",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_220f8ba85fb507": 206
+  }
+}
