@@ -29,7 +29,7 @@ def fixture(directory, mode):
                 server=dict(instances=instances), config=dict(model_id="demo", max_concurrency=96, request_rate="inf"),
                 metrics=dict(completed=2, duration=2, input_lens=[20, 22], output_lens=[1, 1],
                              ttfts=[.3, .6], latencies=[.4, .7], mean_tpot_ms=0),
-                metrics_timeseries=dict(path="metrics/"+mode+".jsonl.gz", targets=targets))
+                metrics_timeseries=dict(interval_s=1, path="metrics/"+mode+".jsonl.gz", targets=targets))
     archive = directory/(mode+".zip")
     output = archive.with_suffix(".html")
     with zipfile.ZipFile(archive, "w") as z:
@@ -53,6 +53,8 @@ class UnifiedReport(unittest.TestCase):
                     payload = json.JSONDecoder().raw_decode(h.split("const payload=",1)[1])[0]
                     self.assertEqual(len(payload[0]),2)
                     self.assertFalse(payload[-1]["timed"])
+                    self.assertEqual(payload[-1]["interval"], 1)
+                    self.assertIn('id="serverWindow"', h)
                     self.assertEqual(list(payload[1]),dict(prefill_only=["P"], decode_only=["D"],
                                                           pd_disaggregated=["P","D"],single=["S"])[mode])
 

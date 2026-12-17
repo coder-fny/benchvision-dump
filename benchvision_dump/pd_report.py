@@ -593,6 +593,7 @@ def render(args):
     <div class="switch" id="tabs"></div><select id="series" aria-label="趋势指标"></select>
     <div class="row"><small id="basis"></small>
     <label id="windowLabel">窗口　<select id="windowSize"><option>5</option><option>1</option><option>10</option><option>30</option></select> 秒</label>
+    <label id="serverWindowLabel">展示窗口　<select id="serverWindow" aria-label="服务端展示窗口"></select></label>
     <div class="switch" id="scope"><button data-mode="total">全部 DP 合计</button><button data-mode="ranks">各 DP 多线</button></div></div>
     <div id="chart"></div><div id="rankLegend"></div><small id="hint"></small></section>'''
 
@@ -760,7 +761,7 @@ def render(args):
     @media(max-width:540px){.roles button{font-size:12px;padding:7px 8px}}
     </style>""")
     h = h.replace('<section>', '<section class="card">').replace('<section id=', '<section class="card" id=')
-    context = dict(timed=timed,clientSeconds=seconds,stages=has_stages,
+    context = dict(timed=timed,clientSeconds=seconds,interval=info.get("interval_s"),stages=has_stages,
                    transfers=bool(transfers or any(d.get("delta",{}).get("transfer_bytes") for d in info.get("summary",{}).values())))
     source_kind = "HTML" if data.get("recovered") else "ZIP"
     h+='<footer>BenchVision '+source_kind+' · SHA-256 '+digest+'</footer></main><script>const balance='+json.dumps(balance,allow_nan=False).replace("<","\\u003c")+";const payload="+json.dumps([records,points,duration,raw,[[s["timestamp_unix"]-start,s["devices"]] for s in devices],context],allow_nan=False).replace("<","\\u003c")+";"+JS+"</script>"
@@ -932,6 +933,45 @@ function pressed(btn,active){
  btn.classList.toggle('active',active)
  btn.setAttribute('aria-pressed',String(active))
 }
+// Preserve recorded points by default. Never interpolate a finer time series.
+function nativeStep(data){
+ const last=new Map(),gaps=[]
+ for(const p of data){
+  const dt=p.t-last.get(p.target)
+  if(dt>0)gaps.push(dt)
+  last.set(p.target,p.t)
+ }
+ gaps.sort((a,b)=>a-b)
+ return gaps[gaps.length>>1]||0
+}
+const step=Number(ctx.interval)||Number(Math.max(0,...available.map(r=>nativeStep(points[r]))).toFixed(3))
+const serverWindow=$('serverWindow')
+serverWindow.add(new Option(step?'原始（'+step+' 秒）':'原始采样','0'))
+const widths=new Set([1,2,5,10,15,30,60,120,300])
+if(step)widths.add(Number((2*step).toFixed(3)))
+for(const w of [...widths].sort((a,b)=>a-b)){
+ if(w>step&&w<duration)serverWindow.add(new Option(w+' 秒',String(w)))
+}
+function serverLine(data,value,w,rate){
+ if(!w)return data.map(p=>[p.t,value(p)])
+ // Each rate represents the interval ending at its timestamp. Assign the
+ // whole observation to one bin, tolerating small sampling clock jitter.
+ const bins=Array.from({length:Math.ceil(duration/w)},()=>[0,0])
+ for(let i=0;i<data.length;i++){
+  const p=data[i],v=value(p)
+  if(!Number.isFinite(v)||p.t<0||p.t>duration)continue
+  const weight=rate&&i?p.t-data[i-1].t:1
+  if(weight<=0)continue
+  const t=rate&&i?p.t-weight/2:p.t
+  const index=Math.max(0,Math.min(bins.length-1,Math.ceil((t-Math.min(step*.01,.05))/w)-1))
+  bins[index][0]+=v*weight
+  bins[index][1]+=weight
+ }
+ return bins.map(([sum,n],i)=>{
+  const start=i*w,end=Math.min(duration,start+w)
+  return [(start+end)/2,n?sum/n:null,Number(start.toFixed(3))+'–'+Number(end.toFixed(3))+' s']
+ })
+}
 function trend(){
  if(!sides.length)return
  const client=side==='client'
@@ -941,6 +981,7 @@ function trend(){
  if(!enabled($('series').value))$('series').value=first||'prompt'
  const k=$('series').value
  $('windowLabel').hidden=!client
+ $('serverWindowLabel').hidden=client
  const both=side==='both',peak=k==='kv_cache_usage_perc',mean=k==='mean_transfer_ms'
  const ratio=k.endsWith('_ratio'),length=k==='spec_acceptance_length'
  $('scope').hidden=client||both||!points[side].some(p=>Object.values(p.dp).some(v=>Number.isFinite(v[keyFor(k)])))
@@ -966,19 +1007,26 @@ function trend(){
  $('hint').textContent=({local_hit_ratio:'本地 Prefix Cache 命中 token 数 ÷ 查询 token 数，不含外部 KV 命中。',spec_acceptance_ratio:'接收的草稿 token 数 ÷ 提出的草稿 token 数。未上报或没有草稿时留空。',spec_acceptance_length:'每轮平均接收长度 = 1 + 接收的草稿 token 数 ÷ 草稿轮数，包含奖励 token。',computed_tps:'每秒由本端计算的输入 token 数。缺少分来源计数时，用输入量减去缓存命中量估算。',num_requests_running:'Running 为正在执行的请求数。',num_requests_waiting:'Waiting 为正在排队的请求数。',kv_cache_usage_perc:'KV 使用率按百分比显示。',mean_transfer_ms:'没有传输事件的区间不计算平均耗时。'})[k]||'服务端计数器按实际采样间隔折算。'
  $('hint').textContent+=' 服务端时间轴 '+duration.toFixed(1)+' s'+(ctx.clientSeconds?'，客户端压测 '+ctx.clientSeconds.toFixed(1)+' s。':'。')
  const reading=v=>ratio&&Number.isFinite(v)?v*100:v
+ const w=+serverWindow.value
+ const rate=key.endsWith('_tps')||key==='qps'||key==='transfer_bytes_per_s'
+ const lineFor=(data,get)=>serverLine(data,p=>reading(get(p)),w,rate)
+ if(w){
+  $('basis').textContent=(both?'P 与 D 分别汇总':names[side])+' · '+w+' 秒窗口 · '+(rate?'按采样时长加权':'有效采样点均值')
+  $('hint').textContent+=(rate?' 速率按采样区间中点归窗。':' 每个窗口对有效读数取算术平均。')+' 原始采样间隔约 '+step+' 秒。'
+ }
  const lines=[],labels=[],colors=[]
  if(both||scope==='total'||$('scope').hidden){
   for(const role of both?['P','D']:[side]){
    const color=palette[role==='P'?0:1]
    if(multi(role)){
     for(const id of new Set(points[role].map(p=>p.target))){
-     lines.push(points[role].filter(p=>p.target===id).map(p=>[p.t,reading(p[key])]))
+     lines.push(lineFor(points[role].filter(p=>p.target===id),p=>p[key]))
      labels.push(id);colors.push(palette[colors.length%palette.length])
      const tag=document.createElement('span');tag.textContent=id;tag.style.color=colors.at(-1);$('rankLegend').append(tag)
     }
     continue
    }
-   const line=points[role].map(p=>[p.t,reading(p[key])])
+   const line=lineFor(points[role],p=>p[key])
    lines.push(line);labels.push((role==='S'?'服务端':role)+(ratio||length?' 汇总':peak?' 最大值':mean?' 均值':' 合计'));colors.push(color)
    if(both){
     const tag=document.createElement('span')
@@ -1002,7 +1050,7 @@ function trend(){
    }
    $('rankLegend').append(btn)
    if(!visible)return
-   lines.push(data.map(p=>[p.t,reading(p.dp[rank]?.[key])]))
+   lines.push(lineFor(data,p=>p.dp[rank]?.[key]))
    labels.push(side+' · DP '+rank);colors.push(color)
   })
  }
@@ -1010,6 +1058,7 @@ function trend(){
 }
 menu('series',metrics,trend)
 $('windowSize').onchange=trend
+serverWindow.onchange=trend
 for(const [key,label] of Object.entries(metrics)){
  const b=document.createElement('button');b.textContent=label;b.dataset.key=key
  b.onclick=()=>{$('series').value=key;trend()}
