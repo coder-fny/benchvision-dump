@@ -1,0 +1,63 @@
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_22e4c23880d08e 307,313,404
+  s_99fc3e31c2c2f2::t_44288bad1268a3 321-323
+  s_99fc3e31c2c2f2::t_299e3dc9830f7d 329-333
+benchvision_dump/cli.py
+  s_99fc3e31c2c2f2::t_299e3dc9830f7d 35-37
+benchvision_dump/capture/envbaseline.py
+  s_99fc3e31c2c2f2::t_299e3dc9830f7d 75,93,109-110,113-114,117-131
+tests/test_baseline.py
+  s_99fc3e31c2c2f2::t_86b7566daf61f3 111-137
+README.md
+  s_99fc3e31c2c2f2::t_e5cc7690484c27 30
+  s_99fc3e31c2c2f2::t_9aed92013e0fc6 33
+  s_99fc3e31c2c2f2::t_8dd9b50f5535c5 34
+benchvision_dump/capture/launch_env.py
+  s_99fc3e31c2c2f2::t_22e4c23880d08e 216,224-225,243,257,261-264,266-267,289
+  s_99fc3e31c2c2f2::t_44288bad1268a3 187-215,217-223,226-242,244-246,250-254,260,265,280,287-288,290,312
+docs/releases/0.6.5.md
+  s_99fc3e31c2c2f2::t_e5cc7690484c27 20
+  s_99fc3e31c2c2f2::t_9aed92013e0fc6 23
+  s_99fc3e31c2c2f2::t_9764b0eb9e09a0 24
+docs/guide.md
+  s_99fc3e31c2c2f2::t_9aed92013e0fc6 26
+  s_99fc3e31c2c2f2::t_e5cc7690484c27 23
+  s_99fc3e31c2c2f2::t_32546842071cc1 305
+  s_99fc3e31c2c2f2::t_8dd9b50f5535c5 27,321
+  s_99fc3e31c2c2f2::t_b337c7f5326296 306
+tests/test_launch_env.py
+  s_99fc3e31c2c2f2::t_32546842071cc1 135-169
+benchvision_dump/capture/serversession.py
+  s_99fc3e31c2c2f2::t_299e3dc9830f7d 102,107
+install.sh
+  s_99fc3e31c2c2f2::t_9aed92013e0fc6 5-9,11-20
+  s_99fc3e31c2c2f2::t_a92270f096c7a3 10
+  s_99fc3e31c2c2f2::t_299e3dc9830f7d 1-4,21-30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "93bf39adaca370505742beb0de3a5e663c0c0275",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_22e4c23880d08e": 226,
+    "t_299e3dc9830f7d": 229,
+    "t_32546842071cc1": 226,
+    "t_44288bad1268a3": 226,
+    "t_86b7566daf61f3": 229,
+    "t_8dd9b50f5535c5": 229,
+    "t_9aed92013e0fc6": 231,
+    "t_a92270f096c7a3": 231,
+    "t_e5cc7690484c27": 231
+  }
+}
