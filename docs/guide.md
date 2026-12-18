@@ -1,6 +1,6 @@
 # BenchVision 使用指南
 
-[返回首页](../README.md) · [v0.6.5 发布说明](releases/0.6.5.md) · [下载 wheel](https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.5/benchvision_dump-0.6.5-py3-none-any.whl)
+[返回首页](../README.md) · [v0.6.6 发布说明](releases/0.6.6.md) · [下载 wheel](https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.6/benchvision_dump-0.6.6-py3-none-any.whl)
 
 **先选入口。** 如果你已经在跑 `vllm bench serve`，直接安装插件，保留原来的启动和压测命令即可。只有需要单独观察服务或使用自定义客户端时，才需要额外的采集命令。
 
@@ -17,13 +17,13 @@
 
 ## 安装
 
-需要 Python 3.9 或更高版本。BenchVision 运行时只使用 Python 标准库。下面的命令也适用于已经装过早期 0.6.5 构建的环境。
+需要 Python 3.9 或更高版本。BenchVision 运行时只使用 Python 标准库。下面的命令也适用于已安装 0.6.5的环境。
 
 ```bash
-curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.5/install.sh?rev=b9a9398aa352' | bash
+curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.6/install.sh' | bash
 ```
 
-在 vLLM 所用的 Python 环境中执行。脚本默认使用 `python3`，下载并校验 WHL，再调用 `bvd status` 初始化环境基线。首次安装请在设置服务专用变量前执行，重新安装会保留已有基线。之后照常执行 `bash serve.sh`。离线安装可将两个附件下载到本地后执行 `bash install.sh ./benchvision_dump-0.6.5-py3-none-any.whl`。
+在 vLLM 所用的 Python 环境中执行。脚本默认使用 `python3`，下载并校验 WHL，再调用 `bvd status` 初始化环境基线。首次安装请在设置服务专用变量前执行，重新安装会保留已有基线。之后照常执行 `bash serve.sh`。离线安装可将两个附件下载到本地后执行 `bash install.sh ./benchvision_dump-0.6.6-py3-none-any.whl`。
 
 - 只看报告或读取已有归档时，在本机安装一次就够了。
 - 使用自动采集时，在压测端和每个服务实例实际运行 vLLM 的 Python 环境中安装。共用同一环境只需装一次。**已启动的服务需重启**，新进程才会加载插件。
@@ -124,7 +124,7 @@ export VLLM_PERF_PD_ENDPOINTS="http://prefill.example.org:8000,http://decode.exa
 
 ## 自定义压测脚本
 
-`bvd capture` 在外部启动压测命令并等待它退出。**v0.6.5 必须同时提供 `--p` 和 `--d`**，适用于一对 P、D。单端 vLLM 压测用[自动采集](#自动采集)，只读指标用[独立采样](#服务端采样)。
+`bvd capture` 在外部启动压测命令并等待它退出。**v0.6.6 必须同时提供 `--p` 和 `--d`**，适用于一对 P、D。单端 vLLM 压测用[自动采集](#自动采集)，只读指标用[独立采样](#服务端采样)。
 
 假设已有的 `benchmark.sh` 会在当前目录写出 `result.json`，并在压测结束后退出。请替换示例地址，确保运行前结果文件尚不存在。
 
@@ -326,7 +326,7 @@ export MYTEAM_TILE_SIZE=128 CUSTOM_MODE=fast
 
 ## 命令行
 
-0.6.5 使用本地归档，已移除 `login`、`upload` 和 `import-bundle`。跨机器传递结果请使用单轮 ZIP。
+0.6.6 使用本地归档，已移除 `login`、`upload` 和 `import-bundle`。跨机器传递结果请使用单轮 ZIP。
 
 | 任务 | 命令 |
 | --- | --- |

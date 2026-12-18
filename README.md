@@ -4,11 +4,11 @@
 
 **让每次 vLLM 压测，都留下一份能交互、能追溯的离线报告。**
 
-[![Release](https://img.shields.io/badge/release-v0.6.5-007D6B)](https://github.com/coder-fny/benchvision-dump/releases/tag/v0.6.5)
+[![Release](https://img.shields.io/badge/release-v0.6.6-007D6B)](https://github.com/coder-fny/benchvision-dump/releases/tag/v0.6.6)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-42658A)
 ![Dependencies](https://img.shields.io/badge/runtime_dependencies-0-374B58)
 
-**[在线体验交互报告](https://coder-fny.github.io/benchvision-dump/demo.html)** · [启动脚本示例](https://coder-fny.github.io/benchvision-dump/demo.html#replay) · [快速开始](#快速开始) · [本地生成](#试用示例) · [使用指南](docs/guide.md) · [更新说明](docs/releases/0.6.5.md)
+**[在线体验交互报告](https://coder-fny.github.io/benchvision-dump/demo.html)** · [启动脚本示例](https://coder-fny.github.io/benchvision-dump/demo.html#replay) · [快速开始](#快速开始) · [本地生成](#试用示例) · [使用指南](docs/guide.md) · [更新说明](docs/releases/0.6.6.md)
 
 </div>
 
@@ -27,10 +27,10 @@ BenchVision（`bvd`）自动记录 vLLM 压测结果、服务指标、启动命�
 服务端和压测端使用不同环境时，两边分别安装。已经运行的服务需要重启才能加载插件。
 
 ```bash
-curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.5/install.sh?rev=b9a9398aa352' | bash
+curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.6/install.sh' | bash
 ```
 
-在 vLLM 所用的 Python 环境中执行。脚本默认使用 `python3`，下载并校验 WHL，再调用 `bvd status` 初始化环境基线。首次安装请在设置服务专用变量前执行，重新安装会保留已有基线。之后照常执行 `bash serve.sh`。离线安装可将两个附件下载到本地后执行 `bash install.sh ./benchvision_dump-0.6.5-py3-none-any.whl`。
+在 vLLM 所用的 Python 环境中执行。脚本默认使用 `python3`，下载并校验 WHL，再调用 `bvd status` 初始化环境基线。首次安装请在设置服务专用变量前执行，重新安装会保留已有基线。之后照常执行 `bash serve.sh`。离线安装可将两个附件下载到本地后执行 `bash install.sh ./benchvision_dump-0.6.6-py3-none-any.whl`。
 
 ### 2. 照常启动服务、运行压测
 
