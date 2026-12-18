@@ -78,6 +78,8 @@ bvd pd-report demo-1p1d.zip -o demo.html
 
 打开 `demo.html`，在「请求与吞吐趋势」选择 **双端对比 → Waiting**，悬停在第 33 秒查看两端读数。再切换到 **P · Prefill → 各 DP 多线**，看每个引擎的排队情况。
 
+打开[环境变量基线与差异](https://coder-fny.github.io/benchvision-dump/demo.html#env-diff)，对照安装时和服务启动时的值。示例中 `OMP_NUM_THREADS` 从 2 改为 P 端的 4 和 D 端的 8，`DEMO_DEBUG` 在两端都已移除。
+
 想看服务怎么启动？打开[复现配置](https://coder-fny.github.io/benchvision-dump/demo.html#replay)，展开「启动与压测命令及环境变量」，查看 P、D 的自定义变量、变更状态和脚本行号，分别复制启动和压测命令。也可直接下载脚本 ZIP，里面包含五份 Shell 模板和使用说明。示例使用合成数据，运行前请按实际模型和硬件调整配置。
 
 ## 接入 PD 分离

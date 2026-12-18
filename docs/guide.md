@@ -53,6 +53,7 @@ bvd pd-report demo-1p1d.zip -o demo.html
 | [KV 传输观测](https://coder-fny.github.io/benchvision-dump/demo.html#kv) | 核对传输计数与 READ 事件，向下查看各阶段耗时、8 张模拟 NPU 和原始指标 |
 | [服务端各阶段平均耗时](https://coder-fny.github.io/benchvision-dump/demo.html#stages) | 对比 P、D 两端的 Render 预处理、排队、预填充和解码耗时 |
 | [逐请求明细](https://coder-fny.github.io/benchvision-dump/demo.html#requests) | 点击散点定位请求，切换延迟与长度，使用页首的导出按钮下载 CSV |
+| [环境变量基线与差异](https://coder-fny.github.io/benchvision-dump/demo.html#env-diff) | 两端共用同一份安装基线，逐行对比新增、修改、已移除和未变化的变量。脚本行号仅供定位声明。 |
 | [复现配置](https://coder-fny.github.io/benchvision-dump/demo.html#replay) | 展开「启动与压测命令及环境变量」复制命令。展开「查看脚本快照」阅读脚本，或下载完整 ZIP |
 
 脚本包包含 `prefill.sh`、`decode.sh`、`benchmark.sh`、`capture.sh` 和 `README.md`。这些是同机 4+4 卡的命令模板。使用前请替换模型路径，核对设备、地址、端口和连接器兼容性。`capture.sh` 会调用 `benchmark.sh`，两者不需要重复执行。

@@ -9,8 +9,10 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
+from benchvision_dump.capture.envbaseline import digest
 from benchvision_dump.capture.metric_values import COUNTERS, Series
 
+BASELINE = dict(OMP_NUM_THREADS="2", DEMO_DEBUG="1", PYTHONHASHSEED="0")
 START = 1735689600
 PORTS = {"P": 25411, "D": 25421}
 URL = {side: f"http://127.0.0.1:{port}" for side, port in PORTS.items()}
@@ -41,7 +43,7 @@ def command(name, env, argv):
 def server(side):
     prefill = side == "P"
     env = dict(ASCEND_RT_VISIBLE_DEVICES="0,1,2,3" if prefill else "4,5,6,7",
-               VLLM_HOST_IP="127.0.0.1", OMP_NUM_THREADS="4", PYTHONHASHSEED="0")
+               VLLM_HOST_IP="127.0.0.1", OMP_NUM_THREADS="4" if prefill else "8", PYTHONHASHSEED="0")
     kv = dict(kv_connector="MooncakeConnectorV2", kv_role="kv_producer" if prefill else "kv_consumer",
               kv_port=23270 if prefill else 39440,
               kv_connector_extra_config={k: dict(dp_size=4, tp_size=1) for k in ("prefill","decode")})
@@ -64,15 +66,21 @@ set -euo pipefail
 export OMP_NUM_THREADS=2 DEMO_DEBUG=1 PYTHONHASHSEED=0
 bash decode.sh
 """))
+    after = node.pop("env_snapshot")
+    delta = dict(added={k:v for k,v in after.items() if k not in BASELINE},
+                 changed={k:{"from":BASELINE[k],"to":v} for k,v in after.items()
+                          if k in BASELINE and v != BASELINE[k]},
+                 removed=sorted(BASELINE.keys() - after.keys()))
     variables = {}
     for line_no, line in enumerate(node["scripts"][0]["text"].splitlines(), 1):
         if line.startswith(("export ", "unset ")):
             key = line.split()[1].partition("=")[0]
-            status = {"DEMO_DEBUG":"removed", "OMP_NUM_THREADS":"changed",
-                      "PYTHONHASHSEED":"same"}.get(key, "added")
+            status = next((kind for kind, items in delta.items() if key in items), "same")
             variables[key] = dict(status=status, lines=[line_no])
     return dict(role=side, run_id="demo-"+side, **node,
-                launch_env=dict(script=name, compared=True, origin="parent" if prefill else "inferred", variables=variables))
+                env_baseline_id=digest(BASELINE), env_delta=delta,
+                launch_env=dict(script=name, baseline="install", compared=True,
+                                origin="parent" if prefill else "inferred", variables=variables))
 
 
 def client():
@@ -98,8 +106,9 @@ def client():
 1. 在独立目录中检查设备空闲情况，并确认 vLLM Ascend 支持示例中的连接器和投机参数。
    替换两个脚本中的 /path/to/model，选择支持至少 32000 个 token ID 的兼容模型。
    根据环境调整设备、网络、端口和 KV 配置。回环地址仅用于展示。
-2. 在独立终端执行 bash prefill.sh 和 bash start-decode.sh >decode.log 2>&1，等待服务就绪。
-3. 安装 BenchVision 后，先用 benchmark.sh 中的客户端命令加 --smoke 做单请求验证。
+2. 先安装 BenchVision 并初始化基线。示例基线为 OMP_NUM_THREADS=2、DEMO_DEBUG=1、PYTHONHASHSEED=0。
+   在独立终端执行 bash prefill.sh 和 bash start-decode.sh >decode.log 2>&1，等待服务就绪。
+3. 先用 benchmark.sh 中的客户端命令加 --smoke 做单请求验证。
 4. 确认 result.json 不存在后，执行 bash capture.sh，它会调用 benchmark.sh。
    只想直接运行客户端时执行 bash benchmark.sh。两种入口任选一种。
    每轮更换 --salt 的值。展示的合成请求不用于复现真实吞吐或缓存命中率。
@@ -214,13 +223,15 @@ def main():
                   server=dict(instances=[server(s) for s in "PD"]), start_unix=START, seconds=seconds,
                   requests=rows, metrics_timeseries=info, reproduction=entry, process_observation=observation,
                   model_config=dict(architectures=["LlamaForCausalLM"]), runtime=WARNING,
-                  image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.5",
+                  image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.6",
                   environments=[dict(example=True,python="3.11",accelerators="8 × NPU",speculative_config=SPEC)],
                   metrics=dict(completed=len(rows),failed=0,duration=seconds,request_throughput=len(rows)/seconds,
                                total_input_tokens=sum(r["prompt"] for r in rows),total_output_tokens=sum(r["output"] for r in rows)))
     with zipfile.ZipFile(Path(__file__).with_name("demo-1p1d.zip"),"w") as z:
         def add(name,content):
             z.writestr(zipfile.ZipInfo(name),content,compress_type=zipfile.ZIP_DEFLATED)
+        ref = digest(BASELINE)
+        add("env-baselines/"+ref[7:]+".json", json.dumps(dict(id=ref, env=BASELINE), sort_keys=True))
         add("runs/demo-1p1d.json",json.dumps(record,ensure_ascii=False,sort_keys=True))
         add("runs/"+info["path"],gzip.compress("\n".join(json.dumps(s,sort_keys=True) for s in samples).encode(),mtime=0))
 

@@ -50,6 +50,7 @@ def restore_environments(data, archive):
         if item.get("id") != ref:
             raise ValueError("环境基线引用不匹配")
         env = dict(envbaseline.validate(ref, item.get("env")))
+        node["_env_baseline"] = {k: envpolicy.mask_value(k, v) for k, v in env.items()}
         delta = node["env_delta"]
         env.update(delta.get("added", {}))
         env.update({k: v["to"] for k, v in delta.get("changed", {}).items()})
@@ -307,14 +308,21 @@ def launch_environment_table(node):
     labels = {"unset_declared":"声明 unset，进程中未见", "added":"新增", "changed":"修改", "removed":"已移除",
               "same":"声明，未观测到变化", "absent":"声明，进程中未见", "present":"声明，进程中可见"}
     env = node.get("env_snapshot") or {}
+    baseline = node.get("_env_baseline") if info.get("baseline") else None
     rows = []
+    if baseline is not None:
+        labels["same"] = "未变化"
     for key, entry in sorted(info["variables"].items()):
         status = entry["status"]
         value = env.get(key) if status not in ("removed", "absent", "unset_declared") else None
         if value is not None:
             value = envpolicy.mask_value(key, value) if value else "（空字符串）"
         where = ", ".join(map(str, entry["lines"])) or "-"
-        rows.append([key, labels[status], value if value is not None else "-", where])
+        row = [key, labels[status]]
+        if baseline is not None:
+            old = baseline.get(key)
+            row.append("-" if old is None else envpolicy.mask_value(key, old) if old else "（空字符串）")
+        rows.append(row + [value if value is not None else "-", where])
     note = ("对比启动脚本执行前和服务进程入口的环境。变化也可能来自子脚本或解释器。"
             if info.get("compared") else "仅匹配启动脚本的声明与进程环境，未采集启动前基线。")
     title = "启动脚本环境变量 · " + info["script"] if info.get("script") else "父 Shell 环境差异"
@@ -330,10 +338,17 @@ def launch_environment_table(node):
         title = "安装环境差异" if info["baseline"] == "install" else "环境基线差异"
         if info.get("script"):
             title += " · " + info["script"] + ("（推断）" if info.get("origin") in ("direct_exec","inferred") else "")
-        note = "对比初始化基线和服务进程环境。差异包含终端、环境激活和脚本设置，无法确认均由脚本产生。"
+        note = "差异可能来自终端设置、环境激活或启动脚本。"
+        if baseline is not None and node.get("env_baseline_id"):
+            ref = node["env_baseline_id"].removeprefix("sha256:")[:12]
+            note = f"基线 SHA-256 前 12 位 {escape(ref)}。"+note
+    columns = ["变量", "状态"]
+    if baseline is not None:
+        columns.append("安装基线" if info["baseline"] == "install" else "基线值")
+    columns.extend(["服务启动值", "脚本行号"])
     return ('<h3>'+escape(title)+' · '+escape(node.get('role') or '服务端')+'</h3><small>'+note+
             '行号仅表示脚本中出现该声明，无法确认分支是否执行。</small>'+
-            (table(["变量", "状态", "进程值", "脚本行号"], rows) if rows else "<p>未发现环境变更。</p>"))
+            (table(columns, rows) if rows else "<p>未发现环境变更。</p>"))
 
 
 def launch_block(node):
@@ -377,6 +392,7 @@ def command_details(meta):
     servers = meta.get("server_reproduction") or {}
     sources = []
     entries = []
+    comparisons = []
 
     def add(title, node, label):
         sources.append(node)
@@ -404,7 +420,10 @@ def command_details(meta):
             if entry["status"] in ("removed", "absent", "unset_declared"):
                 env.pop(key, None)
         source["env_snapshot"] = env
-        entries.append(launch_environment_table(source))
+        if (source.get("launch_env") or {}).get("baseline") and "_env_baseline" in source:
+            comparisons.append(launch_environment_table(source))
+        else:
+            entries.append(launch_environment_table(source))
         add(role, source, f"复制 {role} 命令及环境变量")
     if client.get("launch_argv") or client.get("recorded_text"):
         if client.get("provenance") in ("procfs", "KERN_PROCARGS2", "python argv", "历史 HTML 命令快照"):
@@ -417,7 +436,11 @@ def command_details(meta):
         add(title, node, "复制压测命令" if len(observed)==1 else "复制进程命令")
     if not observed and client.get("provenance") not in ("procfs","KERN_PROCARGS2","python argv","历史 HTML 命令快照"):
         entries.append('<p>未采集到实际压测进程的 argv。仅展示已有记录，不从脚本或结果参数推算。</p>')
-    h = '<details><summary>启动与压测命令及环境变量</summary>'
+    h = ""
+    if comparisons:
+        h += '<details open id="env-diff"><summary>环境变量基线与差异</summary>'
+        h += "".join(comparisons) + "</details>"
+    h += '<details><summary>启动与压测命令及环境变量</summary>'
     h += '<small>按采集到的参数边界进行 Shell 转义。环境变量包含进程快照和已记录的启动变更，敏感值需补填。入口和进程是同一次执行的不同视图，请勿重复启动。</small>'
     h += "".join(entries) + "</details>"
     files = {}
@@ -801,6 +824,13 @@ def render(args):
     .snapshot-row{margin:14px 0 5px}#scriptsZip{padding:7px 12px;border-radius:6px;text-decoration:none}
     #scriptsZip,.copy-launch{background:#e5f5ef;color:#006b59;font-size:13px;font-weight:600}
     .copy-launch:hover{background:#ccece1}
+    #env-diff h3{margin:18px 0 3px;color:#086f60}
+    #env-diff table{margin-top:8px;min-width:580px}
+    #env-diff td,#env-diff th{text-align:left;white-space:normal;overflow-wrap:anywhere}
+    #env-diff td:first-child{width:31%;font-family:monospace}
+    #env-diff td:nth-child(2){width:12%;color:#086f60}
+    #env-diff td:nth-child(3),#env-diff td:nth-child(4){width:22%}
+    #env-diff td:nth-child(4){font-weight:600;background:#f2faf8}
     #replay pre{white-space:pre-wrap;overflow-wrap:anywhere}
     @media(max-width:1020px){.specs{grid-template-columns:1fr}}
     #balanceSummary{display:flex;flex-wrap:wrap;gap:14px;margin:14px 0}

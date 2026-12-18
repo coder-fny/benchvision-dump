@@ -103,6 +103,10 @@ class BaselineTests(unittest.TestCase):
             output = archive.with_suffix(".html")
             pd_report.render(SimpleNamespace(archive=archive,output=output))
             html = output.read_text()
+            self.assertIn('id="env-diff"', html)
+            self.assertIn("<td>TEAM_CHANGED</td><td>修改</td><td>old</td><td>new</td>", html)
+            self.assertIn("<td>TEAM_REMOVE</td><td>已移除</td><td>old</td><td>-</td>", html)
+            self.assertIn("<td>TEAM_NEW</td><td>新增</td><td>-</td><td>2</td>", html)
             for item in ("TEAM_NEW=2", "TEAM_CHANGED=new", "DSV41_PREWARM_CANNBOTDSL=1",
                          "IR_AB_DIR=/opt/dsv41"):
                 self.assertIn("export "+item, html)
