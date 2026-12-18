@@ -318,6 +318,9 @@ def launch_environment_table(node):
     note = ("对比启动脚本执行前和服务进程入口的环境。变化也可能来自子脚本或解释器。"
             if info.get("compared") else "仅匹配启动脚本的声明与进程环境，未采集启动前基线。")
     title = "启动脚本环境变量 · " + info["script"] if info.get("script") else "父 Shell 环境差异"
+    if info.get("origin") == "inferred":
+        title += "（推断）"
+        note = "根据父脚本调用和 exec 命令推断入口。状态相对父 Shell 初始环境及可识别的静态导出，进程值来自实际快照。"
     if not info.get("script"):
         note = "未识别到入口脚本。相对父 Shell 初始环境的变化可能来自终端设置或脚本，无法确认来源。"
     return ('<h3>'+escape(title)+' · '+escape(node.get('role') or '服务端')+'</h3><small>'+note+

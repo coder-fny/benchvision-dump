@@ -35,6 +35,11 @@ exit $?
             env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]),
                        CUSTOM_B="old", OLD_FLAG="x", UNCHANGED="keep", BMV_ENV_SKIP="HIDDEN_")
             cmd = ["bash", "run.sh", "a b", sys.executable]
+            # Give the test Python entry point the same argv as the real service.
+            (path/"vllm").write_text("#!" + sys.executable + " -S\n" + (path/"probe.py").read_text())
+            (path/"vllm").chmod(0o700)
+            script = path/"run.sh"
+            script.write_text(script.read_text().replace('"$2" -BS probe.py','./vllm serve demo'))
             raw = subprocess.check_output(cmd, env=env, cwd=d, text=True)
             data = json.loads(raw)
             self.assertNotIn("secret", raw)
@@ -60,7 +65,7 @@ exit $?
             self.assertNotIn("export LOCAL_ONLY",html)
 
             script = path / "run.sh"
-            script.write_text(script.read_text().replace('"$2" -BS', 'exec "$2" -BS'))
+            script.write_text(script.read_text().replace("./vllm serve", "exec ./vllm serve"))
             raw = subprocess.check_output(["bash", "-c", 'bash "$@"; exit $?', "outer", *cmd[1:]],
                                           env=env, cwd=d, text=True)
             data = json.loads(raw)
@@ -74,7 +79,7 @@ exit $?
     def test_linux_shell_environment(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "start.sh"
-            path.write_text("export SAME=keep CUSTOM=42\nunset OLD\n")
+            path.write_text("export SAME=keep CUSTOM=42\nunset OLD\nvllm serve demo\n")
             initial = b"SAME=keep\0CUSTOM=old\0OLD=1\0"
             def read(p, *args):
                 return {"cmdline":b"bash\0"+os.fsencode(path)+b"\0",
@@ -93,6 +98,36 @@ exit $?
             data = launch_env.capture({"CUSTOM":"yes","PATH":"x"})
         self.assertEqual(data["env_snapshot"], {"CUSTOM":"yes"})
         self.assertIn("父 Shell 环境差异", pd_report.launch_environment_table(data))
+
+    def test_exec_child_and_ambiguity(self):
+        with tempfile.TemporaryDirectory() as d:
+            cwd = Path(d)
+            parent = cwd / "outer.sh"
+            parent.write_text("export CHANGE=old SAME=x OLD=1\nfor mode in normal exec;do\n"
+                              ' bash "$mode.sh" >"$mode.log" 2>&1 || rc=$?\ndone\n')
+            (cwd/"normal.sh").write_text("vllm serve --help\n")
+            child = cwd/"exec.sh"
+            child.write_text("export CHANGE=new SAME=x CUSTOM=42\nunset OLD\n"
+                             "source ./flags.sh\nexec vllm serve --help\n")
+            (cwd/"flags.sh").write_text("export FLAG=on\n")
+            env = dict(CHANGE="new", SAME="x", CUSTOM="42", FLAG="on")
+            with patch.object(launch_env, "parent_shell", return_value=(parent, {"PATH":"x"}, cwd)), \
+                    patch.object(sys, "argv", ["vllm","serve","--help"]):
+                data = launch_env.capture(env)
+                info = data["launch_env"]
+                self.assertEqual(info["script"], "exec.sh")
+                self.assertEqual(info["origin"], "inferred")
+                self.assertEqual(info["variables"]["CHANGE"]["status"], "changed")
+                self.assertEqual(info["variables"]["SAME"]["status"], "same")
+                self.assertEqual(info["variables"]["FLAG"]["lines"], ["flags.sh:1"])
+                self.assertEqual(info["variables"]["OLD"], dict(status="removed",lines=[2]))
+                self.assertIn("推断",pd_report.launch_environment_table(data))
+                self.assertIn("unset OLD",pd_report.launch_block(dict(data,launch_argv=sys.argv)))
+                (cwd/"normal.sh").write_text(child.read_text())
+                fallback = launch_env.capture(env)
+                self.assertIsNone(fallback["launch_env"]["script"])
+                self.assertEqual(fallback["env_snapshot"]["CUSTOM"],"42")
+                self.assertNotIn("unset OLD",pd_report.launch_block(dict(fallback,launch_argv=sys.argv)))
 
     def test_inaccessible_parent(self):
         with patch.object(launch_env, "parent_shell", side_effect=PermissionError):

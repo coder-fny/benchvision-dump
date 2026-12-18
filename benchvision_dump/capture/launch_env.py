@@ -99,6 +99,91 @@ def parent_shell():
     return script, initial, cwd
 
 
+def resolve_launcher(script, cwd, initial):
+    """Match literal child invocations only. Never evaluate shell code or scan cwd."""
+    from .reproduction import read_small
+    try:
+        text = read_small(script).decode()
+    except (OSError, ValueError):
+        return None, initial, "unknown", set()
+    candidates = []
+    direct = False
+    loops = {}
+    exports = {}
+    unknown = set()
+    arg = sys.argv[2] if len(sys.argv) > 2 and sys.argv[1] == "serve" else None
+    for line in text.splitlines():
+        try:
+            words = shlex.split(line, comments=True)
+        except ValueError:
+            continue
+        if not words:
+            continue
+        if words[0] == "export":
+            for item in words[1:]:
+                key, sep, val = item.partition("=")
+                if not NAME.fullmatch(key):
+                    continue
+                if sep and re.fullmatch(r"[A-Za-z0-9_./:+-]*", val):
+                    exports[key] = val
+                    unknown.discard(key)
+                else:
+                    exports.pop(key, None)
+                    unknown.add(key)
+        if words[0] == "for" and len(words) > 3 and words[2] == "in":
+            choices = line.partition(" in ")[2].partition(";")[0].split()
+            if choices and all(re.fullmatch(r"[\w-]+", v) for v in choices):
+                loops[words[1]] = choices[:8]
+        if words[0] == "unset":
+            for key in words[1:]:
+                if NAME.fullmatch(key):
+                    exports.pop(key, None)
+                    unknown.add(key)
+        if words[0] == "exec":
+            words = words[1:]
+        if not words:
+            continue
+        cmd = Path(words[0]).name
+        if cmd == "vllm" and words[1:2] == ["serve"]:
+            direct = True
+        if cmd in ("bash", "sh", "dash", "zsh"):
+            names = words[1:2]
+        elif words[0].endswith((".sh", ".bash")):
+            names = words[:1]
+        else:
+            continue
+        if not names:
+            continue
+        name = names[0]
+        match = re.fullmatch(r"(?:\./)?\$(?:\{(\w+)\}|(\w+))(\.sh|\.bash)", name)
+        if match:
+            names = [v + match[3] for v in loops.get(match[1] or match[2], [])]
+        for name in names:
+            if len(candidates) >= 8:
+                return None, initial, "unknown", set()
+            if re.fullmatch(r"(?:\./)?[\w.-]+\.(?:sh|bash)", name):
+                candidates.append((cwd/name, dict(exports), set(unknown)))
+    if not candidates:
+        return (script, initial, "parent", set()) if direct else (None, initial, "unknown", set())
+    matches = []
+    for child, known, uncertain in candidates:
+        try:
+            body = read_small(child).decode()
+        except (OSError, ValueError):
+            return None, initial, "unknown", set()
+        for line in body.splitlines():
+            if not re.match(r"^\s*exec\s+(?:\S*/)?vllm\s+serve(?:\s|$)", line):
+                continue
+            parts = line.split()
+            if arg and len(parts)>3 and re.fullmatch(r"[\w./-]+", parts[3]) and parts[3]!=arg:
+                continue
+            matches.append((child, known, uncertain))
+    if len(matches) == 1 and not direct:
+        child, known, uncertain = matches[0]
+        return child, {**initial, **known}, "inferred", uncertain
+    return None, initial, "unknown", set()
+
+
 def capture(environ=None):
     """Do not infer script provenance from an interactive shell's initial env."""
     try:
@@ -106,6 +191,10 @@ def capture(environ=None):
         if not parent:
             return {}
         script, initial, cwd = parent
+        env = dict(os.environ if environ is None else environ)
+        origin, uncertain = "unknown", set()
+        if script:
+            script, initial, origin, uncertain = resolve_launcher(script, cwd, initial)
         sources = []
         lines = declarations(script, cwd=cwd, sources=sources) if script else {}
         declarations_by_key = {}
@@ -114,16 +203,22 @@ def capture(environ=None):
                 declarations_by_key.setdefault(key, []).extend(f"{name}:{n}" for n in numbers)
         for key, locations in declarations_by_key.items():
             lines.setdefault(key, []).extend(locations)
-        env = dict(os.environ if environ is None else environ)
         env["BMV_ENV_SKIP"] = ",".join((env.get("BMV_ENV_SKIP",""),initial.get("BMV_ENV_SKIP","")))
         after = eligible(env)
         before = eligible(initial, env)
         keys = set(eligible(dict.fromkeys(lines), env))
         if before:
             keys.update(before.keys() | after.keys())
+        if origin == "inferred":
+            # Outer-shell changes are not evidence that the child unset a key.
+            keys.intersection_update(lines.keys() | after.keys())
         changes, values = {}, {}
         for key in sorted(keys):
-            if key not in after:
+            if key in uncertain:
+                if key not in lines:
+                    continue
+                status = "present" if key in after else "absent"
+            elif key not in after:
                 status = "removed" if key in before else "absent"
             elif not before:
                 status = "present"
@@ -141,7 +236,7 @@ def capture(environ=None):
         if not changes and not script:
             return {}
         return dict(launch_env=dict(script=script.name if script else None,
-                                    compared=bool(before), variables=changes),
+                                    origin=origin, compared=bool(before), variables=changes),
                     env_snapshot=values)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError,
             StopIteration, subprocess.SubprocessError):

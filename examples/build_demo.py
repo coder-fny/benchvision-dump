@@ -34,7 +34,7 @@ def command(name, env, argv):
         parts[-1].append(arg)
     if "serve" in argv:
         text += "unset DEMO_DEBUG\n"
-    text += ("" if "serve" in argv else "exec ") + (" " + chr(92) + "\n  ").join(map(shlex.join, parts)) + "\n"
+    text += ("" if name == "prefill.sh" else "exec ") + (" " + chr(92) + "\n  ").join(map(shlex.join, parts)) + "\n"
     return dict(launch_argv=argv, env_snapshot=env, scripts=[script(name, text)], provenance=WARNING)
 
 
@@ -58,6 +58,12 @@ def server(side):
     name = "prefill.sh" if prefill else "decode.sh"
     env["DEMO_STAGE"] = "prefill" if prefill else "decode"
     node = command(name, env, argv)
+    if not prefill:
+        node["scripts"].append(script("start-decode.sh", """#!/usr/bin/env bash
+set -euo pipefail
+export OMP_NUM_THREADS=2 DEMO_DEBUG=1 PYTHONHASHSEED=0
+bash decode.sh
+"""))
     variables = {}
     for line_no, line in enumerate(node["scripts"][0]["text"].splitlines(), 1):
         if line.startswith(("export ", "unset ")):
@@ -66,7 +72,7 @@ def server(side):
                       "PYTHONHASHSEED":"same"}.get(key, "added")
             variables[key] = dict(status=status, lines=[line_no])
     return dict(role=side, run_id="demo-"+side, **node,
-                launch_env=dict(script=name, compared=True, variables=variables))
+                launch_env=dict(script=name, compared=True, origin="parent" if prefill else "inferred", variables=variables))
 
 
 def client():
@@ -81,7 +87,8 @@ def client():
                  env_snapshot=worker["env_snapshot"], pid=12001)
     capture = ["bvd", "capture", "--p", URL["P"], "--d", URL["D"], "--engines", "4",
                "--npu", "--d-log", "decode.log", "--scripts", "--include-script", "prefill.sh",
-               "--include-script", "decode.sh", "--result", "result.json", "--", "bash", "benchmark.sh"]
+               "--include-script", "decode.sh", "--include-script", "start-decode.sh",
+               "--result", "result.json", "--", "bash", "benchmark.sh"]
     wrapper = command("capture.sh", {"NO_PROXY": "127.0.0.1,localhost"}, capture)
     entry["scripts"] = wrapper["scripts"] + [script("README.md", """# 1P1D 命令模板
 
@@ -91,7 +98,7 @@ def client():
 1. 在独立目录中检查设备空闲情况，并确认 vLLM Ascend 支持示例中的连接器和投机参数。
    替换两个脚本中的 /path/to/model，选择支持至少 32000 个 token ID 的兼容模型。
    根据环境调整设备、网络、端口和 KV 配置。回环地址仅用于展示。
-2. 在独立终端执行 bash prefill.sh 和 bash decode.sh >decode.log 2>&1，等待服务就绪。
+2. 在独立终端执行 bash prefill.sh 和 bash start-decode.sh >decode.log 2>&1，等待服务就绪。
 3. 安装 BenchVision 后，先用 benchmark.sh 中的客户端命令加 --smoke 做单请求验证。
 4. 确认 result.json 不存在后，执行 bash capture.sh，它会调用 benchmark.sh。
    只想直接运行客户端时执行 bash benchmark.sh。两种入口任选一种。
