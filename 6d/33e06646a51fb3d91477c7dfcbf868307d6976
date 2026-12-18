@@ -1,0 +1,32 @@
+tests/test_baseline.py
+  s_99fc3e31c2c2f2::t_fa3492d5935834 106-109
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_fa3492d5935834 341-344
+  s_99fc3e31c2c2f2::t_f9fcd0dbbcb24f 53,311,313-314,321-325,345-348,351,395,423-426,439-443,827-833
+examples/build_demo.py
+  s_99fc3e31c2c2f2::t_f9fcd0dbbcb24f 12,15,46,69-73,78,81-83,109-111,226,233-234
+README.md
+  s_99fc3e31c2c2f2::t_fa3492d5935834 81-82
+docs/guide.md
+  s_99fc3e31c2c2f2::t_fa3492d5935834 56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "6d33e06646a51fb3d91477c7dfcbf868307d6976",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_f9fcd0dbbcb24f": 234,
+    "t_fa3492d5935834": 234
+  }
+}
