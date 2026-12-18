@@ -184,17 +184,87 @@ def resolve_launcher(script, cwd, initial):
     return None, initial, "unknown", set()
 
 
+def direct_exec(cwd, argv, env):
+    """Look for a unique local exec command corroborated by exported values.
+
+    Only read small, same-user regular scripts in the process working directory.
+    Do not run shell expansions, traverse subdirectories or consult history.
+    """
+    from .reproduction import read_small
+    if len(argv) < 2 or Path(argv[0]).name != "vllm" or argv[1] != "serve":
+        return None
+    matches = []
+    with os.scandir(cwd) as entries:
+        count = 0
+        for i, entry in enumerate(entries):
+            if i >= 512:
+                return None
+            if not entry.name.endswith((".sh", ".bash")) or not entry.is_file(follow_symlinks=False):
+                continue
+            info = entry.stat(follow_symlinks=False)
+            if info.st_uid != os.getuid() or info.st_mode & 0o022:
+                continue
+            count += 1
+            if count > 32:
+                return None
+            path = Path(entry.path)
+            try:
+                text = read_small(path).decode()
+            except (ValueError, OSError):
+                continue
+            evidence = False
+            unsets = set()
+            for line in text.replace(chr(92) + "\n", "").splitlines():
+                try:
+                    words = shlex.split(line, comments=True)
+                except ValueError:
+                    continue
+                if not words:
+                    continue
+                if words[0] == "unset":
+                    unsets.update(k for k in words[1:] if NAME.fullmatch(k))
+                if words[0] == "export":
+                    for token in words[1:]:
+                        key, sep, value = token.partition("=")
+                        if (sep and value and NAME.fullmatch(key) and "$" not in value
+                                and key in env and env[key] == value and not envpolicy.is_sensitive(key)):
+                            evidence = True
+                if not (evidence and words[0] == "exec" and len(words) == len(argv)+1
+                        and Path(words[1]).name == "vllm" and words[2] == "serve"):
+                    continue
+                # Match literal options and simple environment substitutions only.
+                for token, actual in zip(words[3:], argv[2:]):
+                    ref = re.fullmatch(r"\$(?:\{(\w+)\}|(\w+))", token)
+                    if ref:
+                        token = env.get(ref[1] or ref[2])
+                    if token != actual:
+                        break
+                else:
+                    matches.append((path, unsets.copy()))
+    return matches[0] if len(matches) == 1 else None
+
+
 def capture(environ=None):
     """Do not infer script provenance from an interactive shell's initial env."""
     try:
-        parent = parent_shell()
-        if not parent:
-            return {}
-        script, initial, cwd = parent
+        try:
+            parent = parent_shell()
+        except (OSError, ValueError, StopIteration, subprocess.SubprocessError):
+            parent = None
+        script, initial, cwd = parent or (None, {}, Path.cwd())
         env = dict(os.environ if environ is None else environ)
         origin, uncertain = "unknown", set()
+        unsets = set()
         if script:
             script, initial, origin, uncertain = resolve_launcher(script, cwd, initial)
+        elif sys.platform.startswith("linux"):
+            try:
+                candidate = direct_exec(Path.cwd(), sys.argv, eligible(env))
+            except OSError:
+                candidate = None
+            if candidate:
+                script, unsets = candidate
+                cwd, origin = script.parent, "direct_exec"
         sources = []
         lines = declarations(script, cwd=cwd, sources=sources) if script else {}
         declarations_by_key = {}
@@ -207,14 +277,17 @@ def capture(environ=None):
         after = eligible(env)
         before = eligible(initial, env)
         keys = set(eligible(dict.fromkeys(lines), env))
-        if before:
+        if before and origin != "direct_exec":
             keys.update(before.keys() | after.keys())
         if origin == "inferred":
             # Outer-shell changes are not evidence that the child unset a key.
             keys.intersection_update(lines.keys() | after.keys())
         changes, values = {}, {}
         for key in sorted(keys):
-            if key in uncertain:
+            if origin == "direct_exec":
+                # A shell's initial environment is not the pre-exec environment.
+                status = "present" if key in after else "unset_declared" if key in unsets else "absent"
+            elif key in uncertain:
                 if key not in lines:
                     continue
                 status = "present" if key in after else "absent"
@@ -236,7 +309,7 @@ def capture(environ=None):
         if not changes and not script:
             return {}
         return dict(launch_env=dict(script=script.name if script else None,
-                                    origin=origin, compared=bool(before), variables=changes),
+                                    origin=origin, compared=bool(before) and origin != "direct_exec", variables=changes),
                     env_snapshot=values)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError,
             StopIteration, subprocess.SubprocessError):

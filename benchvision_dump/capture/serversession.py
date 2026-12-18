@@ -99,12 +99,12 @@ def start(argv, target: dict, *, startup=None) -> None:
         "vcs": vcs or None,
         "gpus": host_info.get("gpus", []),
         "npus": host_info.get("npus", []),
-        **envbaseline.capture(),
+        **envbaseline.capture(startup),
         # Same id the /_perf_meta endpoint reports: lets the platform join a
         # benchmark run to this session without heuristics.
         "server_run_id": _server_run_id(),
     }
-    if startup:
+    if startup and "launch_env" not in session:
         session["launch_env"] = startup["launch_env"]
         session["env_snapshot"].update(startup["env_snapshot"])
     path = config.servers_dir() / f"{sid}.json"

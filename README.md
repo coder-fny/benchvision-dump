@@ -27,10 +27,10 @@ BenchVision（`bvd`）自动记录 vLLM 压测结果、服务指标、启动命�
 服务端和压测端使用不同环境时，两边分别安装。已经运行的服务需要重启才能加载插件。
 
 ```bash
-python -m pip install --no-cache-dir --force-reinstall \
-  https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.5/benchvision_dump-0.6.5-py3-none-any.whl
-bvd status
+curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.5/install.sh?rev=b9a9398aa352' | bash
 ```
+
+在 vLLM 所用的 Python 环境中执行。脚本默认使用 `python3`，下载并校验 WHL，再调用 `bvd status` 初始化环境基线。首次安装请在设置服务专用变量前执行，重新安装会保留已有基线。之后照常执行 `bash serve.sh`。离线安装可将两个附件下载到本地后执行 `bash install.sh ./benchvision_dump-0.6.5-py3-none-any.whl`。
 
 ### 2. 照常启动服务、运行压测
 

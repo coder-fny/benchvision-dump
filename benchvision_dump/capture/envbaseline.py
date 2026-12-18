@@ -72,7 +72,7 @@ def initialize(args):
             prefixes, exact, _, all_keys = envpolicy.effective_rules()
             current = {k:v for k,v in current.items() if not (all_keys or k in exact or k.startswith(prefixes))}
             current.update({k:envpolicy.mask_value(k,v) for k,v in previous.items()})
-        state = {"version": 2, "env": current}
+        state = {"version": 2, "env": current, "source": getattr(args, "source", "manual")}
         active.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=active.parent, mode="w", delete=False) as f:
             json.dump(state, f)
@@ -90,7 +90,7 @@ def initialize(args):
     return 0
 
 
-def capture():
+def capture(startup=None):
     current = envpolicy.collect()
     try:
         state = config.read_json(active_path())
@@ -106,12 +106,29 @@ def capture():
 
     before = {k:v for k,v in state["env"].items() if allowed(k, skips)}
     after = comparison_env()
+    # Preserve unchanged declarations on both sides so they are not new keys.
+    declared = (startup or {}).get("launch_env", {}).get("variables", {})
     # Only the regular allowlist and actual changes leave this container.
     keys = {k for k in before.keys() | after.keys()
-            if all_keys or k in exact or k.startswith(prefixes) or before.get(k) != after.get(k)}
+            if k in declared or all_keys or k in exact or k.startswith(prefixes) or before.get(k) != after.get(k)}
+    keys.difference_update({"_", "SHLVL", "PWD", "OLDPWD", "BASHOPTS", "SHELLOPTS"})
     base = {k:before[k] for k in keys if k in before}
     snapshot = {k:after[k] for k in keys if k in after}
-    return {"env_snapshot":snapshot, "env_baseline_id":digest(base), "_env_baseline":base}
+    variables = {}
+    for k in keys:
+        if before.get(k) == after.get(k) and k not in declared:
+            continue
+        if k not in after:
+            status = "removed" if k in before else "absent"
+        elif k not in before:
+            status = "added"
+        else:
+            status = "changed" if before[k] != after[k] else "same"
+        variables[k] = dict(status=status, lines=declared.get(k, {}).get("lines", []))
+    info = dict((startup or {}).get("launch_env", {}))
+    info.update(compared=True, baseline=state.get("source", "manual"), variables=variables)
+    return {"env_snapshot":snapshot, "env_baseline_id":digest(base), "_env_baseline":base,
+            "launch_env":info}
 
 
 def compact(member):

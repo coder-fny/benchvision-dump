@@ -20,11 +20,10 @@
 需要 Python 3.9 或更高版本。BenchVision 运行时只使用 Python 标准库。下面的命令也适用于已经装过早期 0.6.5 构建的环境。
 
 ```bash
-python -m pip install --force-reinstall --no-cache-dir \
-  https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.5/benchvision_dump-0.6.5-py3-none-any.whl
-bvd --version
-bvd status
+curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.5/install.sh?rev=b9a9398aa352' | bash
 ```
+
+在 vLLM 所用的 Python 环境中执行。脚本默认使用 `python3`，下载并校验 WHL，再调用 `bvd status` 初始化环境基线。首次安装请在设置服务专用变量前执行，重新安装会保留已有基线。之后照常执行 `bash serve.sh`。离线安装可将两个附件下载到本地后执行 `bash install.sh ./benchvision_dump-0.6.5-py3-none-any.whl`。
 
 - 只看报告或读取已有归档时，在本机安装一次就够了。
 - 使用自动采集时，在压测端和每个服务实例实际运行 vLLM 的 Python 环境中安装。共用同一环境只需装一次。**已启动的服务需重启**，新进程才会加载插件。
@@ -303,7 +302,8 @@ bvd pd-report run.zip -o report.html
 照常运行 `bash serve.sh 192.0.2.10` 或原有的启动命令。在「复现配置 → 启动与压测命令及环境变量」查看各服务的启动环境。采集在服务启动时完成，不需要修改脚本或手动建立基线。
 
 - Linux 和 macOS 上，同用户的父 Shell 仍可读时，自动对比父 Shell 初始环境与服务进程收到的环境。表中展示新增、修改、移除及简单声明的行号。行号不证明某个分支执行过。可观测到 `source` 带来的最终变化，不能还原临时赋值或未导出的局部值。
-- `exec` 可能替换入口脚本。如果父脚本明确调用的同目录子脚本中仅有一个匹配 `exec vllm serve`，报告标注「推断」，以父 Shell 初始环境和可识别的静态导出为参照。不能据此证明分支执行或还原所有动态赋值。若有多个候选或只看到上层交互 Shell，报告单列「父 Shell 环境差异」，其中也可能有终端中预先设置的变量。没有可读父 Shell 时保留常规环境快照和已有基线，不猜测脚本来源。
+- `exec` 可能替换入口脚本。如果父脚本明确调用的同目录子脚本中仅有一个匹配 `exec vllm serve`，报告标注「推断」，以父 Shell 初始环境和可识别的静态导出为参照。不能据此证明分支执行或还原所有动态赋值。
+- Linux 下直接运行 `bash serve.sh` 后由 `exec vllm serve` 替换时，工具在服务工作目录内最多检查 32 个当前用户所有、组和其他用户不可写的 Shell 脚本（目录最多 512 项）。唯一匹配实际命令参数和静态导出值时标为推断。仅记录可识别声明及进程值，不能还原启动前状态，未确认的 `unset` 不进入复制命令。若有多个候选或只看到上层交互 Shell 且无法匹配，报告单列「父 Shell 环境差异」，其中也可能有终端中预先设置的变量。无法匹配且没有可读父 Shell 时，保留常规环境快照和已有基线。
 - 变量可能随服务元数据传给压测端。用 `BMV_ENV_SKIP` 排除私有变量。脚本正文仍需单独开启采集。
 
 ### 环境基线与脚本快照
@@ -318,7 +318,7 @@ export MYTEAM_TILE_SIZE=128 CUSTOM_MODE=fast
 
 未导出的 Shell 局部变量对进程不可见。已启动的服务需要在新环境中重新启动才能获取新变量。旧 ZIP 如果保留了基线和增量，可以重新生成 HTML 恢复其中的环境变量。
 
-需要对比不同轮次的环境变化时，在每个服务容器中，**先执行 `bvd env baseline`，再设置调优变量并启动服务**。基线和服务使用同一数据目录。归档用 `env_baseline_id` 和 `env_delta` 记录新增、修改和删除；没有基线时保留可采集的环境快照。需要重建时执行 `bvd env baseline --reset`，旧基线保留供历史记录引用。
+自动采集启用时，安装脚本通过 `bvd status` 建立基线，也可手动运行 `bvd env baseline`。基线仅在本地保存，文件权限为 0600。服务入口的快照与基线对比，优先展示差异，脚本推断仅补充声明和行号。即使 `exec` 替换了 Shell 且脚本无法读取，也能识别自定义变量的新增、修改和删除。同值重复设置无法从差异判断。差异也可能来自终端设置或激活环境。敏感值脱敏后无法判断同名密钥是否轮换。基线和服务使用同一数据目录。归档用 `env_baseline_id` 和 `env_delta` 记录新增、修改和删除；没有基线时保留可采集的环境快照。需要重建时执行 `bvd env baseline --reset`，旧基线保留供历史记录引用。
 
 每份脚本快照最多包含 8 个文件，每个文件最多 64 KiB。自动采集只会按服务运行 ID 关联同一数据目录下可见的服务快照。跨机器能读到元数据，不代表脚本正文也会传回客户端。外部采集会在启动初期观察入口与子进程，极短任务或长时间预热后才启动的进程可能错过观察窗口。
 

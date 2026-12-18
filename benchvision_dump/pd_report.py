@@ -304,13 +304,13 @@ def launch_environment_table(node):
     info = node.get("launch_env") or {}
     if not info:
         return ""
-    labels = {"added":"新增", "changed":"修改", "removed":"已移除",
+    labels = {"unset_declared":"声明 unset，进程中未见", "added":"新增", "changed":"修改", "removed":"已移除",
               "same":"声明，未观测到变化", "absent":"声明，进程中未见", "present":"声明，进程中可见"}
     env = node.get("env_snapshot") or {}
     rows = []
     for key, entry in sorted(info["variables"].items()):
         status = entry["status"]
-        value = env.get(key) if status not in ("removed", "absent") else None
+        value = env.get(key) if status not in ("removed", "absent", "unset_declared") else None
         if value is not None:
             value = envpolicy.mask_value(key, value) if value else "（空字符串）"
         where = ", ".join(map(str, entry["lines"])) or "-"
@@ -318,11 +318,19 @@ def launch_environment_table(node):
     note = ("对比启动脚本执行前和服务进程入口的环境。变化也可能来自子脚本或解释器。"
             if info.get("compared") else "仅匹配启动脚本的声明与进程环境，未采集启动前基线。")
     title = "启动脚本环境变量 · " + info["script"] if info.get("script") else "父 Shell 环境差异"
+    if info.get("origin") == "direct_exec":
+        title += "（推断）"
+        note = "根据工作目录中唯一匹配的 exec 命令和导出值推断脚本。仅列出声明和进程值，无法确定启动前的值。"
     if info.get("origin") == "inferred":
         title += "（推断）"
         note = "根据父脚本调用和 exec 命令推断入口。状态相对父 Shell 初始环境及可识别的静态导出，进程值来自实际快照。"
     if not info.get("script"):
         note = "未识别到入口脚本。相对父 Shell 初始环境的变化可能来自终端设置或脚本，无法确认来源。"
+    if info.get("baseline"):
+        title = "安装环境差异" if info["baseline"] == "install" else "环境基线差异"
+        if info.get("script"):
+            title += " · " + info["script"] + ("（推断）" if info.get("origin") in ("direct_exec","inferred") else "")
+        note = "对比初始化基线和服务进程环境。差异包含终端、环境激活和脚本设置，无法确认均由脚本产生。"
     return ('<h3>'+escape(title)+' · '+escape(node.get('role') or '服务端')+'</h3><small>'+note+
             '行号仅表示脚本中出现该声明，无法确认分支是否执行。</small>'+
             (table(["变量", "状态", "进程值", "脚本行号"], rows) if rows else "<p>未发现环境变更。</p>"))
@@ -393,7 +401,7 @@ def command_details(meta):
         for key in node.get("env_delta", {}).get("removed", []):
             env.pop(key, None)
         for key, entry in (source.get("launch_env") or {}).get("variables", {}).items():
-            if entry["status"] in ("removed", "absent"):
+            if entry["status"] in ("removed", "absent", "unset_declared"):
                 env.pop(key, None)
         source["env_snapshot"] = env
         entries.append(launch_environment_table(source))

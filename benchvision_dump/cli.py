@@ -32,6 +32,9 @@ def cmd_status(args) -> int:
     # Ensure settings.json exists so the user can find and edit it.
     if config.ensure_default_settings():
         print(f"已生成默认配置: {config.settings_path()}\n")
+    from .capture import envbaseline
+    if not config.is_disabled():
+        envbaseline.initialize(argparse.Namespace(reset=False, source="install"))
     runs = list(config.runs_dir().glob("*.json"))
     sessions = list(config.servers_dir().glob("*.json"))
     pending = list(config.pending_dir().glob("*.json"))

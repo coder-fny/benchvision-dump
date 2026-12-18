@@ -108,3 +108,30 @@ class BaselineTests(unittest.TestCase):
                 self.assertIn("export "+item, html)
             for item in ("export TEAM_REMOVE=", "TEAM_CHANGED=stale", "sensitive"):
                 self.assertNotIn(item, html)
+
+class InstallBaselineTests(unittest.TestCase):
+    def test_status_initializes_once_and_handles_exec_without_script(self):
+        from benchvision_dump import cli, pd_report
+        with TemporaryDirectory() as root, patch.dict(os.environ, {
+            "BMV_HOME":root, "CUSTOM_CHANGE":"before", "CUSTOM_REMOVE":"x",
+            "CUSTOM_STATIC":"unchanged", "CUSTOM_API_KEY":"private"
+        }, clear=True):
+            cli.cmd_status(None)
+            path = envbaseline.active_path()
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertNotIn("private", path.read_text())
+            os.environ.update(CUSTOM_CHANGE="after", CUSTOM_NEW="tile 128")
+            del os.environ["CUSTOM_REMOVE"]
+            cli.cmd_status(None)
+            data = envbaseline.capture()
+            self.assertNotIn("CUSTOM_STATIC", str(data))
+            self.assertIn("安装环境差异", pd_report.launch_environment_table(data))
+            self.assertEqual(envbaseline.compact(data)["env_delta"], {
+                "added":{"CUSTOM_NEW":"tile 128"}, "removed":["CUSTOM_REMOVE"],
+                "changed":{"CUSTOM_CHANGE":{"from":"before","to":"after"}}})
+            startup = {"launch_env":{"script":"serve.sh","variables":{
+                "CUSTOM_STATIC":{"status":"present","lines":[4]}}}}
+            full = envbaseline.capture(startup)
+            self.assertEqual(full["launch_env"]["variables"]["CUSTOM_STATIC"],
+                             {"status":"same","lines":[4]})
+            self.assertNotIn("CUSTOM_STATIC", envbaseline.compact(full)["env_delta"]["added"])

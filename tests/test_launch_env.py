@@ -132,3 +132,38 @@ exit $?
     def test_inaccessible_parent(self):
         with patch.object(launch_env, "parent_shell", side_effect=PermissionError):
             self.assertEqual(launch_env.capture(), {})
+
+    def test_direct_exec_without_wrapper(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(sys, "platform", "linux"), \
+                patch.object(launch_env, "parent_shell", return_value=None), \
+                patch.object(Path, "cwd", return_value=Path(d)), \
+                patch.object(sys, "argv", ["vllm","serve","tiny","--port","8543"]):
+            path = Path(d)/"serve.sh"
+            path.write_text('export TEAM_TILE="tile 128" TEAM_TOKEN=test-only\n'
+                            'unset DISABLED\nsource ./flags.sh\nLOCAL=abc\n'
+                            'exec vllm serve tiny --port "$PORT"\n')
+            (Path(d)/"flags.sh").write_text("export SIDE=left\n")
+            env = dict(TEAM_TILE="tile 128", TEAM_TOKEN="test-only", PORT="8543",
+                       SIDE="left", UNRELATED="private")
+            data = launch_env.capture(env)
+            self.assertEqual(data["env_snapshot"], dict(TEAM_TILE="tile 128", TEAM_TOKEN="***", SIDE="left"))
+            info = data["launch_env"]
+            self.assertEqual(info["origin"], "direct_exec")
+            self.assertEqual(info["script"], "serve.sh")
+            self.assertFalse(info["compared"])
+            self.assertEqual(info["variables"]["SIDE"]["lines"], ["flags.sh:1"])
+            self.assertEqual(info["variables"]["DISABLED"]["status"], "unset_declared")
+            self.assertEqual(info["variables"]["LOCAL"]["status"], "absent")
+            html = pd_report.launch_environment_table(data)
+            self.assertIn("推断", html)
+            self.assertNotIn("test-only", html)
+            self.assertNotIn("unset DISABLED", pd_report.launch_block(dict(data,launch_argv=sys.argv)))
+            self.assertEqual(launch_env.capture(dict(env, PORT="123")), {})
+            self.assertEqual(launch_env.capture(dict(env, TEAM_TILE="wrong")), {})
+            with patch.object(os, "getuid", return_value=path.stat().st_uid + 1):
+                self.assertEqual(launch_env.capture(env), {})
+            path.chmod(0o666)
+            self.assertEqual(launch_env.capture(env), {})
+            path.chmod(0o644)
+            (Path(d)/"second.sh").write_text(path.read_text())
+            self.assertEqual(launch_env.capture(env), {})
