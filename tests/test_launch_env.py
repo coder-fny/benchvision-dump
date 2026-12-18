@@ -1,0 +1,99 @@
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from benchvision_dump import pd_report, perfmeta
+from benchvision_dump.capture import launch_env
+
+
+class LaunchEnvironment(unittest.TestCase):
+    @unittest.skipUnless(sys.platform in ("linux","darwin"), "requires process environment access")
+    def test_normal_shell(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)
+            (path/"extra.sh").write_text("export VIA_SOURCE=ok\n")
+            (path/"run.sh").write_text("""export CUSTOM_A="$1" CUSTOM_B=42
+export UNCHANGED=keep
+unset OLD_FLAG
+source ./extra.sh
+if false; then
+ export NEVER_ACTIVE=bad
+fi
+LOCAL_ONLY=abc
+export HIDDEN_SKIP=skip CUSTOM_TOKEN=secret
+"$2" -BS probe.py
+exit $?
+""")
+            (path/"probe.py").write_text(
+                "import json\nfrom benchvision_dump.capture.launch_env import capture\n"
+                "print(json.dumps(capture()))\n")
+            env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1]),
+                       CUSTOM_B="old", OLD_FLAG="x", UNCHANGED="keep", BMV_ENV_SKIP="HIDDEN_")
+            cmd = ["bash", "run.sh", "a b", sys.executable]
+            raw = subprocess.check_output(cmd, env=env, cwd=d, text=True)
+            data = json.loads(raw)
+            self.assertNotIn("secret", raw)
+            self.assertNotIn("HIDDEN_SKIP", raw)
+            self.assertEqual(data["env_snapshot"]["VIA_SOURCE"], "ok")
+            changes = data["launch_env"]["variables"]
+            self.assertEqual(changes["CUSTOM_A"]["lines"], [1])
+            self.assertEqual(changes["VIA_SOURCE"]["lines"], ["extra.sh:1"])
+            if data["launch_env"]["compared"]:
+                self.assertEqual(changes["CUSTOM_A"]["status"], "added")
+                self.assertEqual(changes["CUSTOM_B"]["status"], "changed")
+                self.assertEqual(changes["UNCHANGED"]["status"], "same")
+            else:
+                self.assertEqual(changes["CUSTOM_A"]["status"], "present")
+            self.assertEqual(changes["NEVER_ACTIVE"]["status"], "absent")
+            self.assertEqual(changes["LOCAL_ONLY"]["status"], "absent")
+            node = perfmeta.instance_summary(dict(data, argv=["vllm","serve","model"]))
+            html, _ = pd_report.command_details({"server":{"instances":[node]}})
+            self.assertIn("启动脚本环境变量 · run.sh",html)
+            self.assertIn("export CUSTOM_A=&#x27;a b&#x27;",html)
+            self.assertEqual("unset OLD_FLAG" in html, data["launch_env"]["compared"])
+            self.assertNotIn("export NEVER_ACTIVE",html)
+            self.assertNotIn("export LOCAL_ONLY",html)
+
+            script = path / "run.sh"
+            script.write_text(script.read_text().replace('"$2" -BS', 'exec "$2" -BS'))
+            raw = subprocess.check_output(["bash", "-c", 'bash "$@"; exit $?', "outer", *cmd[1:]],
+                                          env=env, cwd=d, text=True)
+            data = json.loads(raw)
+            if not data:
+                self.assertEqual(sys.platform, "darwin")
+                return
+            self.assertIsNone(data["launch_env"]["script"])
+            self.assertEqual(data["env_snapshot"]["CUSTOM_A"], "a b")
+            self.assertIn("父 Shell 环境差异", pd_report.launch_environment_table(data))
+
+    def test_linux_shell_environment(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "start.sh"
+            path.write_text("export SAME=keep CUSTOM=42\nunset OLD\n")
+            initial = b"SAME=keep\0CUSTOM=old\0OLD=1\0"
+            def read(p, *args):
+                return {"cmdline":b"bash\0"+os.fsencode(path)+b"\0",
+                        "environ":initial, "start.sh":path.read_bytes()}[p.name]
+            with patch.object(sys, "platform", "linux"), patch.object(Path,"stat") as stat, \
+                    patch("benchvision_dump.capture.reproduction.read_small",side_effect=read):
+                stat.return_value.st_uid = os.getuid()
+                result = launch_env.capture({"CUSTOM":"42","SAME":"keep","ADDED":"yes"})
+            variables = result["launch_env"]["variables"]
+            self.assertEqual({k:v["status"] for k,v in variables.items()},
+                             dict(SAME="same",CUSTOM="changed",OLD="removed",ADDED="added"))
+            self.assertIn("unset OLD", pd_report.launch_block(dict(result, launch_argv=["serve"])))
+
+    def test_exec_without_script(self):
+        with patch.object(launch_env,"parent_shell",return_value=(None,{"PATH":"x"},Path.cwd())):
+            data = launch_env.capture({"CUSTOM":"yes","PATH":"x"})
+        self.assertEqual(data["env_snapshot"], {"CUSTOM":"yes"})
+        self.assertIn("父 Shell 环境差异", pd_report.launch_environment_table(data))
+
+    def test_inaccessible_parent(self):
+        with patch.object(launch_env, "parent_shell", side_effect=PermissionError):
+            self.assertEqual(launch_env.capture(), {})

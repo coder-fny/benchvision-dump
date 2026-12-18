@@ -295,9 +295,28 @@ bvd pd-report run.zip -o report.html
 | `BMV_METRICS=0` | 停止自动服务端指标采样 |
 | `BMV_AUTO_SAVE=0` | 禁用自动补充结果保存参数。此时应自行确保压测工具写出可读取的结果 |
 | `BMV_CAPTURE_SCRIPTS=1` | 在自动采集时附带可识别的本地脚本正文 |
+| `BMV_ENV_EXTRA` | 追加自定义变量名或以下划线结尾的前缀，例如 `MYTEAM_,CUSTOM_MODE`。用逗号分隔 |
 | `BMV_ENV_SKIP` | 排除指定变量或以下划线结尾的前缀，例如 `PRIVATE_,INTERNAL_KEY` |
 
+### 查看启动脚本设置的变量
+
+照常运行 `bash serve.sh 192.0.2.10` 或原有的启动命令。在「复现配置 → 启动与压测命令及环境变量」查看各服务的启动环境。采集在服务启动时完成，不需要修改脚本或手动建立基线。
+
+- Linux 和 macOS 上，同用户的父 Shell 仍可读时，自动对比父 Shell 初始环境与服务进程收到的环境。表中展示新增、修改、移除及简单声明的行号。行号不证明某个分支执行过。可观测到 `source` 带来的最终变化，不能还原临时赋值或未导出的局部值。
+- `exec` 可能替换入口脚本。若只看到上层交互 Shell，报告单列「父 Shell 环境差异」，其中也可能有终端中预先设置的变量。没有可读父 Shell 时保留常规环境快照和已有基线，不猜测脚本来源。
+- 变量可能随服务元数据传给压测端。用 `BMV_ENV_SKIP` 排除私有变量。脚本正文仍需单独开启采集。
+
 ### 环境基线与脚本快照
+
+在启动服务或压测的同一个 Shell 里导出自定义变量。P、D 和压测客户端各自读取进程环境。默认采集 `DSV41_` 前缀以及 `IR_AB_DIR`、`MMC_LOCAL_CONFIG_PATH`、`CPU_AFFINITY_CONF`、`PYTHONHASHSEED` 等调优项。其他变量可按名称或前缀追加，排除规则优先。
+
+```bash
+export BMV_ENV_EXTRA="MYTEAM_,CUSTOM_MODE"
+export BMV_ENV_SKIP="MYTEAM_PRIVATE_"
+export MYTEAM_TILE_SIZE=128 CUSTOM_MODE=fast
+```
+
+未导出的 Shell 局部变量对进程不可见。已启动的服务需要在新环境中重新启动才能获取新变量。旧 ZIP 如果保留了基线和增量，可以重新生成 HTML 恢复其中的环境变量。
 
 需要对比不同轮次的环境变化时，在每个服务容器中，**先执行 `bvd env baseline`，再设置调优变量并启动服务**。基线和服务使用同一数据目录。归档用 `env_baseline_id` 和 `env_delta` 记录新增、修改和删除；没有基线时保留可采集的环境快照。需要重建时执行 `bvd env baseline --reset`，旧基线保留供历史记录引用。
 

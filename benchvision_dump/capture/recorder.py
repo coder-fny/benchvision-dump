@@ -234,7 +234,7 @@ def pd_archive(record: dict) -> dict:
     for key in REQUEST_ARRAYS + ("request_goodput",):
         if extra.get(key) is not None:
             archive["metrics"][key] = extra[key]
-    member_fields = ("role", "run_id", "host_ip", "port", "launch_argv", "env_snapshot", "env_baseline_id", "env_delta")
+    member_fields = ("role", "run_id", "host_ip", "port", "launch_argv", "env_snapshot", "env_baseline_id", "env_delta", "launch_env")
     server = record["server"]
     archive["server"] = {
         "cluster_run_id": server["cluster_run_id"],

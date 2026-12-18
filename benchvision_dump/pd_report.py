@@ -25,6 +25,7 @@ def read_export(filename):
             raise ValueError("未知 BenchVision 记录")
         if names[0] != "runs/"+data["run_id"]+".json":
             raise ValueError("缺少 bvd.pd.1 逐请求采集记录或 ID 不一致")
+        restore_environments(data, z)
         ref = data.get("metrics_timeseries",{}).get("path")
         if not ref:
             return data, []
@@ -34,6 +35,28 @@ def read_export(filename):
             samples = [json.loads(line) for line in stream]
     restore_ratios(samples)
     return data, samples
+
+
+def restore_environments(data, archive):
+    """Rebuild compact server snapshots from this export alone."""
+    from .capture import envbaseline, envpolicy
+    for node in (data.get("server") or {}).get("instances") or []:
+        ref = node.get("env_baseline_id")
+        if not ref or "env_delta" not in node:
+            continue
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", ref):
+            raise ValueError("无效的环境基线 ID")
+        item = json.loads(archive.read("env-baselines/" + ref[7:] + ".json"))
+        if item.get("id") != ref:
+            raise ValueError("环境基线引用不匹配")
+        env = dict(envbaseline.validate(ref, item.get("env")))
+        delta = node["env_delta"]
+        env.update(delta.get("added", {}))
+        env.update({k: v["to"] for k, v in delta.get("changed", {}).items()})
+        for key in delta.get("removed", []):
+            env.pop(key, None)
+        node["env_snapshot"] = {k: envpolicy.mask_value(k, v) for k, v in env.items()
+                                if isinstance(v, str) and not k.startswith("BMV_OBS_")}
 
 
 def restore_ratios(samples):
@@ -276,6 +299,32 @@ def rank_balance(group, summary):
     return result
 
 
+def launch_environment_table(node):
+    from .capture import envpolicy
+    info = node.get("launch_env") or {}
+    if not info:
+        return ""
+    labels = {"added":"新增", "changed":"修改", "removed":"已移除",
+              "same":"声明，未观测到变化", "absent":"声明，进程中未见", "present":"声明，进程中可见"}
+    env = node.get("env_snapshot") or {}
+    rows = []
+    for key, entry in sorted(info["variables"].items()):
+        status = entry["status"]
+        value = env.get(key) if status not in ("removed", "absent") else None
+        if value is not None:
+            value = envpolicy.mask_value(key, value) if value else "（空字符串）"
+        where = ", ".join(map(str, entry["lines"])) or "-"
+        rows.append([key, labels[status], value if value is not None else "-", where])
+    note = ("对比启动脚本执行前和服务进程入口的环境。变化也可能来自子脚本或解释器。"
+            if info.get("compared") else "仅匹配启动脚本的声明与进程环境，未采集启动前基线。")
+    title = "启动脚本环境变量 · " + info["script"] if info.get("script") else "父 Shell 环境差异"
+    if not info.get("script"):
+        note = "未识别到入口脚本。相对父 Shell 初始环境的变化可能来自终端设置或脚本，无法确认来源。"
+    return ('<h3>'+escape(title)+' · '+escape(node.get('role') or '服务端')+'</h3><small>'+note+
+            '行号仅表示脚本中出现该声明，无法确认分支是否执行。</small>'+
+            (table(["变量", "状态", "进程值", "脚本行号"], rows) if rows else "<p>未发现环境变更。</p>"))
+
+
 def launch_block(node):
     """Render the environment and argv as a pasteable shell command."""
     from .capture import envpolicy
@@ -283,8 +332,11 @@ def launch_block(node):
     lines = []
     if node.get("cwd"):
         lines.append("cd -- " + shlex.quote(node["cwd"]) + " || exit 1")
-    if not env:
-        lines.append("# 没有可展示的白名单环境变量")
+    for key, entry in sorted((node.get("launch_env") or {}).get("variables", {}).items()):
+        if node["launch_env"].get("script") and entry["status"] == "removed" and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key):
+            lines.append("unset " + key)
+    if not env and not lines:
+        lines.append("# 没有可展示的环境变量")
     for key, value in sorted(env.items()):
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or not isinstance(value, str):
             continue
@@ -332,7 +384,16 @@ def command_details(meta):
     for node in nodes:
         role = node.get("role") or "服务端"
         if role=="S": role="服务端"
-        source = servers.get(node.get("run_id")) or node
+        local = servers.get(node.get("run_id")) or {}
+        source = {**node, **local}
+        env = {**(local.get("env_snapshot") or {}), **(node.get("env_snapshot") or {})}
+        for key in node.get("env_delta", {}).get("removed", []):
+            env.pop(key, None)
+        for key, entry in (source.get("launch_env") or {}).get("variables", {}).items():
+            if entry["status"] in ("removed", "absent"):
+                env.pop(key, None)
+        source["env_snapshot"] = env
+        entries.append(launch_environment_table(source))
         add(role, source, f"复制 {role} 命令及环境变量")
     if client.get("launch_argv") or client.get("recorded_text"):
         if client.get("provenance") in ("procfs", "KERN_PROCARGS2", "python argv", "历史 HTML 命令快照"):
@@ -346,7 +407,7 @@ def command_details(meta):
     if not observed and client.get("provenance") not in ("procfs","KERN_PROCARGS2","python argv","历史 HTML 命令快照"):
         entries.append('<p>未采集到实际压测进程的 argv。仅展示已有记录，不从脚本或结果参数推算。</p>')
     h = '<details><summary>启动与压测命令及环境变量</summary>'
-    h += '<small>按采集到的参数边界进行 Shell 转义。环境变量仅包含白名单项，敏感值需补填。入口和进程是同一次执行的不同视图，请勿重复启动。</small>'
+    h += '<small>按采集到的参数边界进行 Shell 转义。环境变量包含进程快照和已记录的启动变更，敏感值需补填。入口和进程是同一次执行的不同视图，请勿重复启动。</small>'
     h += "".join(entries) + "</details>"
     files = {}
     for source in sources:

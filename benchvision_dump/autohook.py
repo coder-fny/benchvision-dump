@@ -382,14 +382,16 @@ def _install_m_launcher_watch() -> None:
 
 
 def _handle_server() -> None:
-    from benchvision_dump.capture import detector, serversession
+    from benchvision_dump.capture import detector, serversession, launch_env
+
+    startup = launch_env.capture()
 
     try:
         _enable_endpoint_plugin()
     except Exception:
         _debug("failed to enable the /_perf_meta endpoint plugin")
 
-    serversession.start(sys.argv, detector.server_target(sys.argv))
+    serversession.start(sys.argv, detector.server_target(sys.argv), startup=startup)
     atexit.register(serversession.finish)
     _debug(f"server session tracked (pid={os.getpid()})")
 

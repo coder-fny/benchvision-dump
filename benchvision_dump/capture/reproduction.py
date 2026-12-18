@@ -29,8 +29,12 @@ def read_small(path, limit=65536):
 
 def snapshot(argv, cwd=None, env=None, scripts=False):
     cwd = Path(cwd or os.getcwd())
-    env = {k:v for k,v in (os.environ if env is None else env).items()
-           if not k.startswith('BMV_ENV_')}
+    # The observer controls extra names. A target cannot opt into dumping
+    # its entire environment or override the observer's exclusions.
+    env = dict(os.environ if env is None else env)
+    env.pop("BMV_ENV_ALL", None)
+    for rule in ("BMV_ENV_EXTRA", "BMV_ENV_SKIP"):
+        env[rule] = ",".join(filter(None, (os.getenv(rule), env.get(rule))))
     clean = lambda s: envpolicy.MASK if SECRET.search(s) else s
     masked = envpolicy.launch_argv(argv)
     for i, arg in enumerate(argv):
@@ -40,7 +44,8 @@ def snapshot(argv, cwd=None, env=None, scripts=False):
         if arg.startswith('-') and '=' not in arg and SECRET.search(arg) and i+1 < len(masked):
             masked[i+1] = envpolicy.MASK
     result = dict(cwd=str(cwd), launch_argv=[clean(a) for a in masked],
-                  env_snapshot={k:clean(v) for k,v in envpolicy.collect(env).items()}, scripts=[])
+                  env_snapshot={k:clean(v) for k,v in envpolicy.collect(env).items()
+                                if not k.startswith("BMV_ENV_")}, scripts=[])
     if 'serve' in argv and 'bench' not in argv:
         try:
             model = argv[argv.index('serve')+1]

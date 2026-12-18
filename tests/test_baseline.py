@@ -80,3 +80,31 @@ class BaselineTests(unittest.TestCase):
             self.assertEqual(delta["removed"],["ACME_REMOVE"])
             os.environ["BMV_ENV_SKIP"]="ACME_"
             self.assertNotIn("ACME_CHANGE",str(envbaseline.capture()))
+
+    def test_custom_environment_round_trip(self):
+        from benchvision_dump import pd_report
+        with TemporaryDirectory() as root, patch.dict(os.environ, {
+            "BMV_HOME":root, "TEAM_CHANGED":"old", "TEAM_REMOVE":"old",
+            "DSV41_PREWARM_CANNBOTDSL":"1", "IR_AB_DIR":"/opt/dsv41",
+        }, clear=True):
+            envbaseline.initialize(SimpleNamespace(reset=True))
+            os.environ.update(TEAM_CHANGED="new", TEAM_NEW="2", TEAM_COOKIE="sensitive")
+            del os.environ["TEAM_REMOVE"]
+            member = envbaseline.compact(dict(envbaseline.capture(), run_id="P1",
+                role="prefill", launch_argv=["vllm","serve","demo"]))
+            record = dict(schema_version=3, id="abc", type="bench_run",
+                server=dict(instances=[member]), metrics=dict(completed=1, duration=1),
+                server_reproduction={"P1":dict(launch_argv=["vllm","serve","demo"],
+                    env_snapshot={"TEAM_CHANGED":"stale","TEAM_REMOVE":"old"})})
+            config.atomic_write_json(config.runs_dir()/"abc.json",record)
+            archive = Path(root)/"run.zip"
+            export_runs(SimpleNamespace(output=archive,run_id=["abc"]))
+            envbaseline.path_for(member["env_baseline_id"]).unlink()
+            output = archive.with_suffix(".html")
+            pd_report.render(SimpleNamespace(archive=archive,output=output))
+            html = output.read_text()
+            for item in ("TEAM_NEW=2", "TEAM_CHANGED=new", "DSV41_PREWARM_CANNBOTDSL=1",
+                         "IR_AB_DIR=/opt/dsv41"):
+                self.assertIn("export "+item, html)
+            for item in ("export TEAM_REMOVE=", "TEAM_CHANGED=stale", "sensitive"):
+                self.assertNotIn(item, html)

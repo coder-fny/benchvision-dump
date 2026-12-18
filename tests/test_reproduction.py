@@ -9,6 +9,17 @@ from benchvision_dump import config
 
 
 class ReproductionTests(unittest.TestCase):
+    def test_custom_environment_rules(self):
+        with patch.dict(os.environ, {"BMV_ENV_EXTRA":"CLIENT_", "BMV_ENV_SKIP":"APP_PRIVATE_"}, clear=True):
+            data = repro.snapshot(["vllm"], env={
+                "BMV_ENV_EXTRA":"APP_,ONE", "BMV_ENV_SKIP":"APP_SKIP", "BMV_ENV_ALL":"1",
+                "ONE":"one", "CLIENT_MODE":"yes", "APP_X":"x", "APP_SKIP":"excluded",
+                "APP_PRIVATE_X":"excluded", "APP_COOKIE":"secret", "OTHER":"private",
+                "IR_AB_DIR":"/opt/dsv41", "DSV41_PREWARM_CANNBOTDSL":"1"})
+            self.assertEqual(data["env_snapshot"], {
+                "ONE":"one", "CLIENT_MODE":"yes", "APP_X":"x", "APP_COOKIE":"***",
+                "IR_AB_DIR":"/opt/dsv41", "DSV41_PREWARM_CANNBOTDSL":"1"})
+
     def test_discovery_is_bounded(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

@@ -32,12 +32,17 @@ DEFAULT_PREFIXES = (
     "ATB_",
     "GLOO_",
     "MOONCAKE_",
+    "DSV41_",
 )
 
 DEFAULT_EXACT = (
     "LD_LIBRARY_PATH",
     "PYTHONPATH",
     "TP_SOCKET_IFNAME",
+    "IR_AB_DIR",
+    "MMC_LOCAL_CONFIG_PATH",
+    "CPU_AFFINITY_CONF",
+    "PYTHONHASHSEED",
     "HF_HOME",
     "HF_HUB_OFFLINE",
     "HF_HUB_ENABLE_HF_TRANSFER",
@@ -100,20 +105,28 @@ def is_sensitive(name: str) -> bool:
     return False
 
 
+def mask_value(key, value):
+    if (is_sensitive(key) or re.search(r"COOKIE|AUTHORIZATION|PRIVATE_KEY|APIKEY", key, re.I)
+            or "-----BEGIN " in value or re.search(r"://[^/\s]+@|[?&](?:signature|token|password|access_token)=|^Bearer\s", value, re.I)):
+        return MASK
+    return value
+
+
 def collect(environ=None) -> dict:
     """Snapshot the whitelist variables, masking sensitive values."""
     env = environ if environ is not None else os.environ
     prefixes, exact, skips, capture_all = effective_rules(env)
     out = {}
     for key in sorted(env):
-        if key in skips or key.startswith("BMV_OBS_"):
+        if (key in skips or key.startswith("BMV_OBS_") or
+                any(key.startswith(p) for p in skips if p.endswith("_"))):
             continue
         if not capture_all:
             if key in exact:
                 pass
             elif not any(key.startswith(p) for p in prefixes):
                 continue
-        out[key] = MASK if is_sensitive(key) else env[key]
+        out[key] = mask_value(key, env[key])
     return out
 
 
@@ -140,10 +153,11 @@ def instance_launch(meta):
     snapshot = meta.get("env_snapshot")
     env = None
     if isinstance(snapshot, dict):
-        env = {k: MASK if is_sensitive(k) else v for k, v in snapshot.items()
+        env = {k: mask_value(k, v) for k, v in snapshot.items()
                if isinstance(k, str) and re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", k)
                and isinstance(v, str)}
     return {
+        **({"launch_env": meta["launch_env"]} if meta.get("launch_env") else {}),
         "launch_argv": argv,
         "launch_command": shlex.join(argv),
         "env_snapshot": env,

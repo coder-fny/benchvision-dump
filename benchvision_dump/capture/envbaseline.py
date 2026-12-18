@@ -48,20 +48,13 @@ def remember(ref, env):
 def comparison_env():
     """Private comparison input. Never send unchanged custom variables to the benchmark."""
     _, _, skips, _ = envpolicy.effective_rules()
-    return {k: mask_value(k, v) for k, v in os.environ.items()
+    return {k: envpolicy.mask_value(k, v) for k, v in os.environ.items()
             if re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", k) and allowed(k, skips)}
 
 
 def allowed(key, skips):
     return (not key.startswith("BMV_OBS_") and key not in skips and
             not any(key.startswith(prefix) for prefix in skips if prefix.endswith("_")))
-
-
-def mask_value(key, value):
-    if (envpolicy.is_sensitive(key) or re.search(r"COOKIE|AUTHORIZATION|PRIVATE_KEY|APIKEY", key, re.I)
-            or "-----BEGIN " in value or re.search(r"://[^/\s]*:[^/\s]*@", value)):
-        return envpolicy.MASK
-    return value
 
 
 def initialize(args):
@@ -78,7 +71,7 @@ def initialize(args):
             previous = validate(state, config.read_json(path_for(state)))
             prefixes, exact, _, all_keys = envpolicy.effective_rules()
             current = {k:v for k,v in current.items() if not (all_keys or k in exact or k.startswith(prefixes))}
-            current.update({k:mask_value(k,v) for k,v in previous.items()})
+            current.update({k:envpolicy.mask_value(k,v) for k,v in previous.items()})
         state = {"version": 2, "env": current}
         active.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=active.parent, mode="w", delete=False) as f:

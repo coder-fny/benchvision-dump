@@ -50,7 +50,7 @@ def _server_run_id() -> str:
         return ""
 
 
-def start(argv, target: dict) -> None:
+def start(argv, target: dict, *, startup=None) -> None:
     sid = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:8]}"
     host_info = {}
     try:
@@ -104,6 +104,9 @@ def start(argv, target: dict) -> None:
         # benchmark run to this session without heuristics.
         "server_run_id": _server_run_id(),
     }
+    if startup:
+        session["launch_env"] = startup["launch_env"]
+        session["env_snapshot"].update(startup["env_snapshot"])
     path = config.servers_dir() / f"{sid}.json"
     # Decision 2026-12-02: nothing is written before the engine is ready.
     # The snapshot lives in memory only; a failed startup (OOM, HCCL, bad

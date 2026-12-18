@@ -32,7 +32,9 @@ def command(name, env, argv):
         if not parts or arg.startswith("--"):
             parts.append([])
         parts[-1].append(arg)
-    text += "exec " + (" " + chr(92) + "\n  ").join(map(shlex.join, parts)) + "\n"
+    if "serve" in argv:
+        text += "unset DEMO_DEBUG\n"
+    text += ("" if "serve" in argv else "exec ") + (" " + chr(92) + "\n  ").join(map(shlex.join, parts)) + "\n"
     return dict(launch_argv=argv, env_snapshot=env, scripts=[script(name, text)], provenance=WARNING)
 
 
@@ -54,7 +56,17 @@ def server(side):
     if not prefill:
         argv += ["--speculative-config", json.dumps(SPEC, separators=(",", ":"))]
     name = "prefill.sh" if prefill else "decode.sh"
-    return dict(role=side, run_id="demo-"+side, **command(name, env, argv))
+    env["DEMO_STAGE"] = "prefill" if prefill else "decode"
+    node = command(name, env, argv)
+    variables = {}
+    for line_no, line in enumerate(node["scripts"][0]["text"].splitlines(), 1):
+        if line.startswith(("export ", "unset ")):
+            key = line.split()[1].partition("=")[0]
+            status = {"DEMO_DEBUG":"removed", "OMP_NUM_THREADS":"changed",
+                      "PYTHONHASHSEED":"same"}.get(key, "added")
+            variables[key] = dict(status=status, lines=[line_no])
+    return dict(role=side, run_id="demo-"+side, **node,
+                launch_env=dict(script=name, compared=True, variables=variables))
 
 
 def client():
