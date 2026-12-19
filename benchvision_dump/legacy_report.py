@@ -1,4 +1,6 @@
 """Recover saved data from the 0.6.5 summary HTML without executing scripts."""
+import base64
+import gzip
 import json
 import re
 import shlex
@@ -10,6 +12,10 @@ def read_summary(filename):
     source = Path(filename).read_text(encoding="utf-8")
     blocks = {name: json.loads(unescape(body)) for name, body in re.findall(
         r"<summary>(采集覆盖与开销|运行参数|客户端原始结果|采样异常与事件)</summary><pre>(.*?)</pre>",source,re.S)}
+    for name, body in re.findall(
+            r'<summary>(采集覆盖与开销|运行参数|客户端原始结果|采样异常与事件)</summary><p>[^<]*</p>'
+            r'<button class="download-json">[^<]*</button><script type="application/octet-stream">([A-Za-z0-9+/=]+)</script>',source):
+        blocks[name] = json.loads(gzip.decompress(base64.b64decode(body)))
     if "客户端原始结果" not in blocks or "采集覆盖与开销" not in blocks:
         raise ValueError("仅支持含客户端原始结果与采集覆盖信息的旧版 BenchVision 汇总 HTML")
     info = blocks["采集覆盖与开销"]

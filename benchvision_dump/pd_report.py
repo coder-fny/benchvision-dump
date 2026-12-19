@@ -12,6 +12,8 @@ import zipfile
 from html import escape
 from pathlib import Path
 
+from . import raw_metrics, report_storage
+
 
 def read_export(filename):
     with zipfile.ZipFile(filename) as z:
@@ -785,7 +787,7 @@ def render(args):
         return max((x[k] for x in items if x.get(k) is not None),default=None)
     h+=table(["NPU","样本","峰值功耗 W","峰值利用率 %","峰值 HBM MiB"],[[idx,len(items),peak(items,"power_w"),peak(items,"utilization_pct"),peak(items,"hbm_used_mb")] for idx,items in sorted(hardware.items())])
     h+='<select id="hw"><option value="power_w">功耗 W</option><option value="hbm_used_mb">HBM MiB</option><option value="utilization_pct">利用率 %</option></select><select id="card"></select><div id="hwplot"></div></section>'
-    h+='<section id="allmetrics">'+role_heading("raw","原始服务指标",compare=False)+'<p>选择节点和标签，查看各时刻的原始读数。计数器保留服务启动以来的累计值。</p><select id="side" hidden style="display:none"><option>P</option><option>D</option></select><input id="filter" placeholder="输入指标名称过滤"><select style="max-width:96%" id="key"></select><div id="rawplot"></div><div id="rawvalues"></div></div></section>'
+    h+='<section id="allmetrics">'+role_heading("raw","原始服务指标")+raw_metrics.PANEL
     h += '<section id="requests"><h2>逐请求明细</h2><select id="field"></select><div class="legend"><span><i class="dot" style="background:#008a73"></i>常规请求</span><span><i class="dot" style="background:#d18428"></i>超过 P95</span><span id="p95"></span></div><canvas id="scatter"></canvas><p id="pick">点击散点定位请求，横轴为完成时间。</p><button id="prev">上一页</button> <button id="next">下一页</button> <span id="page"></span><div id="details" class="scroll"></div></section>'
     h += '<section><h2>采集覆盖与开销</h2>'
     coverage=[]
@@ -814,7 +816,7 @@ def render(args):
     for name,obj in [("运行参数",data.get("config")),("客户端原始结果",metrics),("采集覆盖与开销",info),
                      ("采样异常与事件",data.get("saved_events") or [s for s in samples if s.get("events") or s.get("error")])]:
         if obj:
-            h+='<details><summary>'+name+'</summary><pre>'+escape(json.dumps(obj,ensure_ascii=False,indent=2))+'</pre></details>'
+            h+=report_storage.record(name,obj)
     h+='</section>'
     h = h.replace("</style>", "[hidden]{display:none!important}h1,pre{overflow-wrap:anywhere;white-space:pre-wrap}.deployment{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}#loads .S{--ink:#008a73}</style>")
     h = h.replace("</style>", """[role=tabpanel]{margin-top:14px}
@@ -872,7 +874,9 @@ def render(args):
     context = dict(timed=timed,clientSeconds=seconds,interval=info.get("interval_s"),stages=has_stages,
                    transfers=bool(transfers or any(d.get("delta",{}).get("transfer_bytes") for d in info.get("summary",{}).values())))
     source_kind = "HTML" if data.get("recovered") else "ZIP"
-    h+='<footer>BenchVision '+source_kind+' · SHA-256 '+digest+'</footer></main><script>const balance='+json.dumps(balance,allow_nan=False).replace("<","\\u003c")+";const payload="+json.dumps([records,points,duration,raw,[[s["timestamp_unix"]-start,s["devices"]] for s in devices],context],allow_nan=False).replace("<","\\u003c")+";"+JS+"</script>"
+    h+='<footer>BenchVision '+source_kind+' · SHA-256 '+digest+'</footer></main>'
+    hardware = [[s["timestamp_unix"]-start,s["devices"]] for s in devices]
+    h+=report_storage.scripts(balance,[records,points,duration,raw,hardware,context],JS)
     with Path(args.output).open("x",encoding="utf-8") as f:
         f.write(h)
     return 0
@@ -900,6 +904,7 @@ STYLE += """<style>
 .latency-cards article{padding:14px}.latency-cards article>div>div+div{padding-left:7px}
 .latency-cards b{font-size:clamp(13px,3.7vw,20px)}}
 </style>"""
+STYLE += raw_metrics.CSS
 JS = r"""
 const [all,points,duration,raw,hwdata,ctx]=payload,rows=all.filter(r=>!r.error),$=id=>document.getElementById(id)
 """
@@ -963,7 +968,7 @@ function addGuide(id,groups,x,y,width,labels,duration){
   }
   mark('line',{x1:x(anchor[0]),x2:x(anchor[0]),y1:16,y2:192,stroke:'#597983','stroke-dasharray':'4 3'})
   const name=k=>$(k).selectedOptions[0]?.textContent||''
-  const title=id==='chart'?name('series').split(' ·')[0]:id==='hwplot'?name('card')+' · '+name('hw'):name('side')+' · '+name('key')
+  const title=id==='chart'?name('series').split(' ·')[0]:id==='hwplot'?name('card')+' · '+name('hw'):$('rawTitle').textContent+' · '+$('rawInfo').textContent
   const lines=[title]
   nearest.forEach((point,j)=>{
    const role=labels?.[j]?labels[j]+'　':''
@@ -988,9 +993,14 @@ function plot(id,groups,labels,colors=['#008a73','#617698'],compare=false){
  const duration=id==='chart'&&side==='client'?ctx.clientSeconds:payload[2]
  const flat=groups.flat().filter(p=>p[0]>=0&&p[0]<=duration&&Number.isFinite(p[1]))
  if(!flat.length){$(id).textContent='暂无有效采样';return}
- const width=id==="chart"?Math.max(300,$(id).clientWidth):1030;let max=id==="chart"&&$('series').value.endsWith('_ratio')?100:Math.max(...flat.map(p=>p[1]))||1,x=t=>75+(width-116)*t/duration,y=v=>192-170*v/max
+ const width=id==="chart"||id==="rawplot"?Math.max(300,$(id).clientWidth):1030
+ const min=id==='rawplot'?flat.reduce((m,p)=>Math.min(m,p[1]),0):0
+ let max=id==='chart'&&$('series').value.endsWith('_ratio')?100:flat.reduce((m,p)=>Math.max(m,p[1]),0)
+ if(max===min)max++
+ const x=t=>75+(width-116)*t/(duration||1),y=v=>192-170*(v-min)/(max-min)
+ const tick=v=>id==='rawplot'&&(Math.abs(v)>=1e6||Math.abs(v)>0&&Math.abs(v)<.01)?v.toExponential(1):Number(v.toFixed(2))
  let s='<svg viewBox="0 0 '+width+' 225">'
- for(let i=0;i<=4;i++){let v=max*i/4,t=i*duration/4;s+='<path stroke="#dfe8e8" d="M75 '+y(v)+'H'+(width-41)+'"/><text text-anchor="end" x="67" y="'+(y(v)+4)+'">'+Number(v.toFixed(2))+'</text><text text-anchor="middle" x="'+x(t)+'" y="217">'+t.toFixed(1)+' s</text>'}
+ for(let i=0;i<=4;i++){let v=min+(max-min)*i/4,t=i*duration/4;s+='<path stroke="#dfe8e8" d="M75 '+y(v)+'H'+(width-41)+'"/><text text-anchor="end" x="67" y="'+(y(v)+4)+'">'+tick(v)+'</text><text text-anchor="middle" x="'+x(t)+'" y="217">'+t.toFixed(1)+' s</text>'}
  groups.forEach((g,j)=>{
   let path='',command='M'
   for(const [t,v] of g){
@@ -1003,7 +1013,7 @@ function plot(id,groups,labels,colors=['#008a73','#617698'],compare=false){
  addGuide(id,groups,x,y,width,labels,duration)
 }
 """
-JS += PLOT_JS + r"""
+JS += report_storage.JS + PLOT_JS + r"""
 const palette=['#008a73','#526da1','#ce7819','#9f5598','#348fb2','#b84349','#70832e','#6044bb']
 const metrics={prompt:'输入 TPS',computed_tps:'未命中 TPS',output:'输出 TPS',qps:'完成 QPS',num_requests_running:'Running',num_requests_waiting:'Waiting',
  kv_cache_usage_perc:'KV 使用率 %',transfer_bytes_per_s:'KV 传输 B/s',mean_transfer_ms:'平均传输 ms',
@@ -1298,20 +1308,7 @@ function hardware(){
 }
 for(const id of new Set(hwdata.flatMap(x=>x[1].map(y=>y.index))))$('card').add(new Option('NPU '+id,id))
 $('card').onchange=$('hw').onchange=hardware;hardware()
-function plotRaw(){
- if(!raw[$('side').value])return
- const a=raw[$('side').value][$('key').value]||[]
- plot('rawplot',[a]);$('rawvalues').textContent=a.length?'样本 '+a.length+'　首值 '+a[0][1]+'　末值 '+a.at(-1)[1]+'　差值 '+(a.at(-1)[1]-a[0][1]):'无匹配项'
-}
-function keys(){
- if(!raw[$('side').value])return
- const previous=$('key').value
- $('key').replaceChildren()
- for(let k of Object.keys(raw[$('side').value]).sort())if(k.includes($('filter').value))$('key').add(new Option(k,k))
- if(Object.hasOwn(raw[$('side').value],previous)&&previous.includes($('filter').value))$('key').value=previous
- plotRaw()
-}
-$('side').onchange=$('filter').oninput=keys;$('key').onchange=plotRaw;keys()
+""" + raw_metrics.JS + r"""
 function drawBalance(role){
  const roles=role==='both'?['P','D']:[role],index=+$('balanceMetric').value
  const ids=[...new Set(roles.flatMap(r=>Object.keys(balance[r])))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}))
@@ -1367,8 +1364,7 @@ for(const list of document.querySelectorAll('.roles')){
  const key=list.dataset.group,panel=$(key+'-panel')
  const rs=roles.filter(r=>key==='load'?Object.keys(balance[r]).length:key==='raw'?Object.keys(raw[r]).length:true)
  if(!rs.length){panel.closest('section').hidden=true;continue}
- if(key==='raw')$('side').replaceChildren(...rs.map(r=>new Option(names[r],r)))
- const options=key!=='raw'&&hasBoth(rs)?[...rs,'both']:rs
+ const options=hasBoth(rs)?[...rs,'both']:rs
  list.replaceChildren(...options.map(r=>{
   const b=document.createElement('button');b.id=key+'-'+r;b.dataset.role=r
   b.setAttribute('role','tab');b.setAttribute('aria-controls',key+'-panel')
@@ -1386,7 +1382,7 @@ for(const list of document.querySelectorAll('.roles')){
   for(const node of panel.querySelectorAll('[data-node]'))node.hidden=role!=='both'&&node.dataset.node!==role
   panel.querySelector('.pair')?.classList.toggle('single',role!=='both')
   if(key==='load')drawBalance(role)
-  if(key==='raw'){$('side').value=role;keys()}
+  if(key==='raw')exploreRaw(role)
  }
  tabs.forEach((tab,i)=>{
   tab.onclick=()=>select(tab)

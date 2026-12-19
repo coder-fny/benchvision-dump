@@ -55,6 +55,10 @@ class UnifiedReport(unittest.TestCase):
                     self.assertFalse(payload[-1]["timed"])
                     self.assertEqual(payload[-1]["interval"], 1)
                     self.assertIn('id="serverWindow"', h)
+                    for control in ("rawSearch", "rawFilters", "rawMode", "rawLegend", "rawRows"):
+                        self.assertIn('id="'+control+'"', h)
+                    for series in payload[3].values():
+                        self.assertEqual(list(series.values()), [[[0, 0], [1, 1], [2, 2]]])
                     self.assertEqual(list(payload[1]),dict(prefill_only=["P"], decode_only=["D"],
                                                           pd_disaggregated=["P","D"],single=["S"])[mode])
 
