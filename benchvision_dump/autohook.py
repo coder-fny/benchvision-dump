@@ -393,6 +393,10 @@ def _handle_server() -> None:
 
     serversession.start(sys.argv, detector.server_target(sys.argv), startup=startup)
     atexit.register(serversession.finish)
+    from . import perfmeta
+    if not perfmeta.disabled() and os.getenv("BMV_METRICS", "1").lower() not in ("0","false","off","no"):
+        from .capture import eplb
+        eplb.install(owner=True)
     _debug(f"server session tracked (pid={os.getpid()})")
 
 
@@ -401,6 +405,12 @@ def _bootstrap() -> None:
     # Fast-path kill switch: env var only (avoid file I/O for non-target processes).
     if os.environ.get("BMV_DISABLE", "").strip().lower() in _TRUTHY:
         return
+    if os.environ.get("BMV_OBS_EPLB"):
+        try:
+            from .capture import eplb
+            eplb.install()
+        except Exception:
+            _debug("EPLB history unavailable in worker")
     kind = _quick_classify(sys.argv)
     if kind is None:
         # python -m form: classify late, when the module actually loads

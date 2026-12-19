@@ -52,6 +52,16 @@ class PerfMetaPlugin:
                 logger.exception("[bmv] failed to build /_perf_meta payload")
                 return JSONResponse({"error": "perf_meta unavailable"}, status_code=500)
 
+        @app.get(perfmeta.ENDPOINT_PATH + "/eplb")
+        def _eplb(request: Request):
+            if not perfmeta.check_auth(request.headers.get("authorization")):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            from .capture import eplb
+            value = request.query_params.get("after")
+            if value is not None and not (value.isdecimal() and len(value) <= 20):
+                return JSONResponse({}, status_code=400)
+            return eplb.snapshot(int(value) if value else None)
+
         @app.post(perfmeta.REGISTER_PATH)
         async def _register_worker(request: Request):
             if not perfmeta.check_auth(request.headers.get("authorization")):

@@ -53,6 +53,9 @@ def server(side):
             "--host", "127.0.0.1", "--port", str(PORTS[side]),
             "--data-parallel-size", "4", "--tensor-parallel-size", "1",
             "--data-parallel-rpc-port", "33361" if prefill else "39560",
+            "--enable-expert-parallel", "--enable-eplb",
+            "--eplb-config", json.dumps(dict(log_balancedness=True, log_balancedness_interval=50,
+                                           step_interval=1000, num_redundant_experts=4)),
             "--dtype", "bfloat16", "--max-model-len", "4096", "--block-size", "128",
             "--max-num-seqs", "48", "--max-num-batched-tokens", "8192" if prefill else "4096",
             "--gpu-memory-utilization", "0.85", "--enable-prefix-caching",
@@ -142,6 +145,26 @@ def requests():
     return rows
 
 
+def expert_events(side, t):
+    """Synthetic MoE load dip near the waiting peak, followed by a recovery."""
+    if not 1 <= t <= 60:
+        return []
+    peak = 33 if side == "P" else 39
+    distance = t - peak
+    base = 0.92 if side == "P" else 0.87
+    depth = 0.34 if side == "P" else 0.12
+    ratio = base - depth * math.exp(-(distance / 5) ** 2) + .018 * math.sin(distance)
+    maximum = (16000 if side == "P" else 1600) + 12 * t
+    events = [dict(kind="eplb", timestamp_unix=START+t, step=(t*50) % 1000,
+                   avg_tokens=round(maximum*ratio, 2), max_tokens=maximum,
+                   balancedness=round(ratio, 4))]
+    if t == 40:
+        events.extend([dict(kind="rebalance", current_mean=1.25, current_max=1.62,
+                            updated_mean=1.09, updated_max=1.18),
+                       dict(kind="rearranged", duration_s=.15)])
+    return events
+
+
 def sample_side(side, rows, samples):
     series = Series()
     counts = [Counter() for _ in range(4)]
@@ -204,7 +227,12 @@ def sample_side(side, rows, samples):
         raw.append(f"vllm:request_render_duration_seconds_count{label} {sum(c['completed'] for c in counts)}")
         samples.append(dict(timestamp_unix=START+t,target_id=side,role=side,kind="vllm",samples=raw,
                             **series.update(raw,t,{"run_id":"demo-"+side})))
+        if side == "P" and t == 63:
+            samples[-1]["events"] = [e for i in range(1, 61) for e in expert_events(side, i)]
+            for e in samples[-1]["events"]:
+                e.setdefault("timestamp_unix", START+40)
         if side=="D":
+            events.extend(expert_events(side, t))
             samples.append(dict(timestamp_unix=START+t,target_id="D_log",role="D",kind="log",events=events))
     return series.summary()
 
@@ -232,7 +260,7 @@ def main():
                   server=dict(instances=[server(s) for s in "PD"]), start_unix=START, seconds=seconds,
                   requests=[{k: v for k, v in row.items() if k != "tpot_ms"} for row in rows],
                   metrics_timeseries=info, reproduction=entry, process_observation=observation,
-                  model_config=dict(architectures=["LlamaForCausalLM"]), runtime=WARNING,
+                  model_config=dict(architectures=["MixtralForCausalLM"]), runtime=WARNING,
                   image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.8",
                   environments=[dict(example=True,python="3.11",accelerators="8 × NPU",speculative_config=SPEC)],
                   metrics=dict(completed=len(rows),failed=0,duration=seconds,request_throughput=len(rows)/seconds,

@@ -10,6 +10,9 @@ from .envinfo import _row_cells
 
 _STEP = re.compile(r'EPLB step:\s*(\d+) for model .*?: avg_tokens=([\d.]+),\s*max_tokens=([\d.]+),\s*balancedness=([\d.]+)')
 _HOT = re.compile(r'Expert hotness imbalance, current: mean=([\d.]+) max=([\d.]+),\s*updated: mean=([\d.]+) max=([\d.]+)')
+_ASYNC = re.compile(r'Async EPLB rearranged (\d+)/(\d+) layers of .*? in ([\d.]+) s')
+_SYNC = re.compile(r'Rearranged experts\s+in ([\d.]+) s')
+_SKIP = re.compile(r'\[EPLB\] Skip rearrange: imbalance ([\d.]+) -> ([\d.]+)')
 _READ = re.compile(r'KV cache transfer for requests .*? took ([\d.]+) ms \((\d+) ranges, (\d+) bytes\)')
 _TIME = re.compile(r'(?:\d{4}-)?\d\d-\d\d[ T]\d\d:\d\d:\d\d(?:[.,]\d+)?')
 _RANK = re.compile(r'\b(?:Worker|EngineCore)_DP(\d+)')
@@ -17,15 +20,20 @@ _RANK = re.compile(r'\b(?:Worker|EngineCore)_DP(\d+)')
 
 def event(line):
     line = re.sub(r'\x1b\[[0-9;]*m', '', line)
+    async_done = _ASYNC.search(line)
+    if async_done and async_done[1] != async_done[2]:
+        return None
     for kind, pattern, keys in (
         ("eplb", _STEP, ("step", "avg_tokens", "max_tokens", "balancedness")),
         ("rebalance", _HOT, ("current_mean", "current_max", "updated_mean", "updated_max")),
+        ("skipped", _SKIP, ("current", "proposed")),
+        ("rearranged", _ASYNC if async_done else _SYNC, ("duration_s",)),
         ("mooncake_read", _READ, ("duration_ms", "ranges", "bytes")),
     ):
         match = pattern.search(line)
         if match:
             try:
-                data = dict(zip(keys, map(float, match.groups())))
+                data = dict(zip(keys, map(float, match.groups()[-len(keys):])))
             except ValueError:
                 return None
             if not all(math.isfinite(v) for v in data.values()):
@@ -66,7 +74,7 @@ class LogTail:
         self.partial = lines.pop()[-65536:]
         events = []
         for line in lines:
-            if b"EPLB step:" in line or b"Expert hotness" in line or b"KV cache transfer" in line:
+            if any(key in line for key in (b"EPLB", b"Expert hotness", b"KV cache transfer", b"Rearranged experts")):
                 item = event(line.decode("utf-8", "replace"))
                 if item:
                     events.append(item)

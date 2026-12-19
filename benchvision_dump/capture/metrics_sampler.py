@@ -138,9 +138,18 @@ class Sampler:
         self.path = Path(self.file.name)
         self.stream = gzip.GzipFile(filename="", fileobj=self.file, mode="wb", compresslevel=1)
         self.opener = urllib.request.build_opener(_NoRedirect)
+        self.ep = {}
         self.until = time.monotonic() + duration
         self.missed = dict.fromkeys(self.sources, 0)
         self.host = socket.gethostname()
+
+    def enable_eplb(self):
+        from .eplb import Cursor
+        explicit = {t["role"] for t in self.sources.values() if t["kind"] == "log"}
+        for key, target in self.sources.items():
+            if target["kind"] == "vllm" and target["role"] not in explicit:
+                self.ep[key] = Cursor(target["url"], self.opener, self.timeout)
+                self.events[key] = {}
 
     def start(self):
         for key in self.sources:
@@ -196,6 +205,9 @@ class Sampler:
             if key in self.series:
                 self.series[key].previous = None
                 self.series[key].gaps += 1
+        if key in self.ep and (final or not target.get("ep_started")):
+            target["ep_started"] = True
+            row.update(self.ep[key].read(final))
         with self.lock:
             if self.stream.closed:
                 return
@@ -306,6 +318,8 @@ def start(base_url, meta, *, discover_router=False, directory=None):
                       opts.get("duration_ms", 7200000) / 1000,
                       opts.get("timeout_ms", 800) / 1000, directory=directory)
     try:
+        if (discover_router or filename) and opts.get("eplb", True):
+            sampler.enable_eplb()
         sampler.start()
     except Exception:
         sampler.finish()

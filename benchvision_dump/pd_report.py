@@ -12,7 +12,7 @@ import zipfile
 from html import escape
 from pathlib import Path
 
-from . import raw_metrics, report_storage
+from . import raw_metrics, report_storage, ep_report
 
 
 def read_export(filename):
@@ -687,7 +687,7 @@ def render(args):
         h += f'<button id="csv" class="outline">↓　导出 {len(records):,} 条请求</button>'
     h += '</div>'
     h += deployment_panel
-    h += '<div class="jump">'+''.join(f'<a href="#{key}">{label} ↓</a>' for key,label in [('tokens','请求与吞吐趋势'),('lengths','长度分布'),('loads','DP 负载均衡分析'),('kv','KV 直传'),('npu','NPU 采样'),('requests','逐请求明细'),('allmetrics','全部原始指标'),('replay','复现配置')])+'</div>'
+    h += '<div class="jump">'+''.join(f'<a href="#{key}">{label} ↓</a>' for key,label in [('tokens','请求与吞吐趋势'),('lengths','长度分布'),('loads','DP 负载均衡分析'),('ep','EP 负载均衡分析'),('kv','KV 直传'),('npu','NPU 采样'),('requests','逐请求明细'),('allmetrics','全部原始指标'),('replay','复现配置')])+'</div>'
     kpis=[("吞吐 · QPS",fmt(fields["qps"]),"实测完成请求数 / 秒"),
           ("成功请求",fmt(n),f'总用时 {seconds:.3f} s' if seconds else "时长未采集"),
           ("输入 TPS",fmt(throughput("input",total("prompt"))),fmt(total("prompt"))+" tokens"),
@@ -759,6 +759,9 @@ def render(args):
     <p>不均衡率 =（本端最大值 ÷ 本端平均值 − 1）× 100%。两端使用相同纵轴，按各自的 DP 编号分组。</p>
     <p>请求、Token 和抢占次数取首尾计数差。KV 占用取采样峰值。未命中 Token 优先取本地计算量，缺少分来源计数时用输入量减去缓存命中量估算。</p>
     <details><summary>查看各 DP 明细与服务端原始指标</summary>'''+cards+'</details></div></section>'
+    ep_html, ep_traces = ep_report.panel(data.get("saved_events") or samples, target_roles, start,
+                                          table, distribution, role_heading)
+    h += ep_html
     h += '<section id="kv"><h2>KV 传输观测</h2>'
     counters = [(k,v["delta"]) for k,v in info.get("summary",{}).items() if v.get("delta",{}).get("transfer_bytes")]
     if counters:
@@ -883,7 +886,7 @@ def render(args):
     @media(max-width:540px){.roles button{font-size:12px;padding:7px 8px}}
     </style>""")
     h = h.replace('<section>', '<section class="card">').replace('<section id=', '<section class="card" id=')
-    context = dict(timed=timed,clientSeconds=seconds,interval=info.get("interval_s"),stages=has_stages,
+    context = dict(ep=ep_traces,timed=timed,clientSeconds=seconds,interval=info.get("interval_s"),stages=has_stages,
                    transfers=bool(transfers or any(d.get("delta",{}).get("transfer_bytes") for d in info.get("summary",{}).values())))
     source_kind = "HTML" if data.get("recovered") else "ZIP"
     h+='<footer>BenchVision '+source_kind+' · SHA-256 '+digest+'</footer></main>'
@@ -980,7 +983,7 @@ function addGuide(id,groups,x,y,width,labels,duration){
   }
   mark('line',{x1:x(anchor[0]),x2:x(anchor[0]),y1:16,y2:192,stroke:'#597983','stroke-dasharray':'4 3'})
   const name=k=>$(k).selectedOptions[0]?.textContent||''
-  const title=id==='chart'?name('series').split(' ·')[0]:id==='hwplot'?name('card')+' · '+name('hw'):$('rawTitle').textContent+' · '+$('rawInfo').textContent
+  const title=id==='epPlot'?name('epMetric'):id==='chart'?name('series').split(' ·')[0]:id==='hwplot'?name('card')+' · '+name('hw'):$('rawTitle').textContent+' · '+$('rawInfo').textContent
   const lines=[title]
   nearest.forEach((point,j)=>{
    const role=labels?.[j]?labels[j]+'　':''
@@ -1005,9 +1008,9 @@ function plot(id,groups,labels,colors=['#008a73','#617698'],compare=false){
  const duration=id==='chart'&&side==='client'?ctx.clientSeconds:payload[2]
  const flat=groups.flat().filter(p=>p[0]>=0&&p[0]<=duration&&Number.isFinite(p[1]))
  if(!flat.length){$(id).textContent='暂无有效采样';return}
- const width=id==="chart"||id==="rawplot"?Math.max(300,$(id).clientWidth):1030
+ const width=id==="chart"||id==="epPlot"||id==="rawplot"?Math.max(300,$(id).clientWidth):1030
  const min=id==='rawplot'?flat.reduce((m,p)=>Math.min(m,p[1]),0):0
- let max=id==='chart'&&$('series').value.endsWith('_ratio')?100:flat.reduce((m,p)=>Math.max(m,p[1]),0)
+ let max=id==='epPlot'&&$('epMetric').value==='1'?100:id==='chart'&&$('series').value.endsWith('_ratio')?100:flat.reduce((m,p)=>Math.max(m,p[1]),0)
  if(max===min)max++
  const x=t=>75+(width-116)*t/(duration||1),y=v=>192-170*(v-min)/(max-min)
  const tick=v=>id==='rawplot'&&(Math.abs(v)>=1e6||Math.abs(v)>0&&Math.abs(v)<.01)?v.toExponential(1):Number(v.toFixed(2))
@@ -1017,6 +1020,7 @@ function plot(id,groups,labels,colors=['#008a73','#617698'],compare=false){
   let path='',command='M'
   for(const [t,v] of g){
    if(!Number.isFinite(v)||t<0||t>duration){command='M';continue}
+   if(id==='epPlot'&&g.length===1){path='M'+(x(t)-4)+' '+y(v)+'h8';continue}
    path+=command+x(t)+' '+y(v);command='L'
   }
   if(path)s+='<path class="trace" fill="none" stroke="'+colors[j%colors.length]+'" stroke-width="2" stroke-linejoin="round" '+(compare&&j===1?'stroke-dasharray="6 4"':'')+' d="'+path+'"/>'
@@ -1372,9 +1376,10 @@ $('balanceMetric').onchange=()=>drawBalance(document.querySelector('[data-group=
 for(const row of $('stages-panel').querySelectorAll('tr')) {
  if(row.querySelector('td'))row.dataset.node=row.cells[0].textContent
 }
+""" + ep_report.JS + r"""
 for(const list of document.querySelectorAll('.roles')){
  const key=list.dataset.group,panel=$(key+'-panel')
- const rs=roles.filter(r=>key==='load'?Object.keys(balance[r]).length:key==='raw'?Object.keys(raw[r]).length:true)
+ const rs=key==='ep'?[...new Set([...panel.querySelectorAll('[data-node]')].map(n=>n.dataset.node))]:roles.filter(r=>key==='load'?Object.keys(balance[r]).length:key==='raw'?Object.keys(raw[r]).length:true)
  if(!rs.length){panel.closest('section').hidden=true;continue}
  const options=hasBoth(rs)?[...rs,'both']:rs
  list.replaceChildren(...options.map(r=>{
@@ -1394,6 +1399,7 @@ for(const list of document.querySelectorAll('.roles')){
   for(const node of panel.querySelectorAll('[data-node]'))node.hidden=role!=='both'&&node.dataset.node!==role
   panel.querySelector('.pair')?.classList.toggle('single',role!=='both')
   if(key==='load')drawBalance(role)
+  if(key==='ep')drawEP(role)
   if(key==='raw')exploreRaw(role)
  }
  tabs.forEach((tab,i)=>{
