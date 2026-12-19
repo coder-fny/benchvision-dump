@@ -69,7 +69,8 @@ class ReproductionTests(unittest.TestCase):
     def test_standard_numeric_details(self):
         from benchvision_dump.capture import recorder
         _, metrics, extra = recorder.split_result(dict(input_lens=[10]*8000, output_lens=[3]*8000,
-            ttfts=[0.1]*8000, generated_texts=['text']*8000))
+            ttfts=[0.1]*8000, start_times=[840292.5]*8000, generated_texts=['text']*8000))
+        self.assertEqual(len(extra['start_times']),8000)
         self.assertEqual(len(extra['ttfts']),8000)
         self.assertEqual(len(extra['input_lens']),8000)
         self.assertNotIn('generated_texts',extra)

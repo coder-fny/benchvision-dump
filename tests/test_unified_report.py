@@ -73,6 +73,19 @@ class UnifiedReport(unittest.TestCase):
             points[-1][1] = 20
         self.assertFalse(pd_report.stage_section({"P": series})[1])
 
+    def test_vllm_perf_counter_timeline(self):
+        metrics = dict(completed=2, duration=4, start_times=[840293.5,840292.5],
+                       latencies=[.5,2], queue_times=[.25,.25])
+        rows = report_data.client_rows(dict(metrics=metrics))
+        self.assertEqual([(r["start"],r["end"]) for r in rows], [(1,1.5),(0,2)])
+        for bad in ([1], [None,2], [1,float("nan")], [1,200]):
+            rows = report_data.client_rows(dict(metrics=dict(metrics,start_times=bad)))
+            self.assertFalse(all("end" in r for r in rows))
+        self.assertFalse(report_data.client_rows(dict(metrics=dict(metrics,failed=1))))
+        metrics.update(request_start_times=[.25,.5],request_end_times=[1,3])
+        rows = report_data.client_rows(dict(metrics=metrics))
+        self.assertEqual([(r["start"],r["end"]) for r in rows], [(.25,1),(.5,3)])
+
     def test_no_fake_times(self):
         rows = report_data.client_rows(dict(metrics=dict(completed=2, duration=3, ttfts=[1,2],
              request_end_times=[100001,100002],output_lens=[1,3],tpots=[0,.1],latencies=[3])))

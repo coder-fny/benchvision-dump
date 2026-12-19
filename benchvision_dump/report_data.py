@@ -17,10 +17,18 @@ def client_rows(data):
                   request_start_times="start", request_end_times="end")
     arrays = {fields[k]: v for k, v in metrics.items() if k in fields and isinstance(v, list) and v}
     n = metrics.get("completed")
-    if not arrays or metrics.get("failed") or not n:
+    if metrics.get("failed") or not n:
         return []
     # Never zip a success-only array with an array containing failed requests.
     arrays = {k: v for k, v in arrays.items() if len(v) == n}
+    duration = metrics.get("duration") or data.get("seconds")
+    # vLLM uses perf_counter seconds; the benchmark clock origin is not exported.
+    # Explicit relative timestamps take priority over the vLLM clock.
+    starts = metrics.get("start_times")
+    if ("start" not in arrays and isinstance(starts, list) and len(starts) == n
+            and all(number(t) and not isinstance(t, bool) for t in starts)):
+        origin = min(starts)
+        arrays["start"] = [t - origin for t in starts]
     if not arrays:
         return []
     result = []
@@ -31,9 +39,13 @@ def client_rows(data):
             row["tpot_ms"] *= 1000
         if row.get("output", 2) <= 1:
             row.pop("tpot_ms", None)
-        for k in ("start", "end"):
-            if row.get(k, 0) > (metrics.get("duration") or 0):
-                row.pop(k)
+        if "end" not in arrays and "start" in row and "e2e_s" in row:
+            row["end"] = row["start"] + row["e2e_s"]
+        if "start" in row and "end" in row and row["end"] < row["start"]:
+            row.pop("end")
+        for key in ("start", "end"):
+            if key in row and (not number(duration) or row[key] > duration):
+                row.pop(key)
         result.append(row)
     return result
 

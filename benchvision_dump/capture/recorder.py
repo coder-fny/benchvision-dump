@@ -29,8 +29,8 @@ _METRIC_KEY_RE = re.compile(
 )
 
 REQUEST_ARRAYS = ("input_lens", "output_lens", "ttfts", "latencies", "queue_times",
-                  "request_start_times", "request_end_times", "tpots", "itls")
-_MAX_LIST = 64          # longer arrays (e.g. --save-detailed ttfts) are dropped
+                  "start_times", "request_start_times", "request_end_times", "tpots", "itls")
+_MAX_LIST = 64          # limit only unrecognized arrays
 _MAX_STR = 400          # truncate oversized strings (generated_texts etc.)
 
 

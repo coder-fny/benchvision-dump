@@ -608,6 +608,8 @@ def render(args):
         missing.append("存在失败请求")
     if not timed:
         missing.append("缺少逐请求完成时间，未生成客户端时间曲线")
+    if timed and metrics.get("start_times") and not metrics.get("request_start_times") and not metrics.get("request_end_times"):
+        missing.append("客户端以首个请求发出为 0 秒，完成时间由相对开始时间加请求耗时得到。窗口使用原压测总时长。")
     if not records:
         missing.append("无可对齐的逐请求明细")
     if data.get("metrics_collection_error"):
@@ -696,13 +698,17 @@ def render(args):
         latency=distribution(values("e2e_s"))
         h += f'<section class="card"><h2>端到端延迟分布</h2><small>横轴为请求耗时（秒）</small><div id="histogram"></div><div class="row sub"><small>P50　{latency[2]:.3f} s</small><strong class="em">P95　{latency[4]:.3f} s</strong><small>P99　{latency[5]:.3f} s</small></div></section>'
     peak_active = metrics.get("max_concurrent_requests")
+    peak_label = "请求峰值并发"
     if timed and all(number(r.get("start")) for r in records) and all(number(r.get("end")) for r in records):
+        peak_label = "瞬时峰值并发"
         active = peak_active = 0
         for _,diff in sorted((r[k],v) for r in records for k,v in (("start",1),("end",-1))):
             active += diff
             peak_active = max(peak_active,active)
     h += '<section><h2>实测负载与链路</h2>'
-    h += table(["请求峰值并发","输入总量","输出总量"],[[peak_active,total("prompt"),total("output")]])
+    h += table([peak_label,"输入总量","输出总量"],[[peak_active,total("prompt"),total("output")]])
+    if peak_label == "瞬时峰值并发" and number(metrics.get("max_concurrent_requests")):
+        h += "<p>瞬时峰值按请求起止时间计算。客户端原始 max_concurrent_requests 为 " + fmt(metrics["max_concurrent_requests"]) + "，统计口径可能不同。</p>"
     if values("blocks"):
         h+=f'<p>P 返回的 KV 列表项数　{fmt(sum(values("blocks")))}</p>'
     if groups_by_role:
