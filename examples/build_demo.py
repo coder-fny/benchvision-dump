@@ -9,6 +9,7 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
+from benchvision_dump.report_data import client_rows
 from benchvision_dump.capture.envbaseline import digest
 from benchvision_dump.capture.metric_values import COUNTERS, Series
 
@@ -19,7 +20,7 @@ URL = {side: f"http://127.0.0.1:{port}" for side, port in PORTS.items()}
 MODEL = "demo-model"
 SALT = "demo-round-01"
 SPEC = {"method": "ngram", "num_speculative_tokens": 3, "prompt_lookup_max": 5}
-WARNING = "合成示例 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。"
+WARNING = "BenchVision v0.6.7 · 合成示例 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。"
 
 
 def script(name, text):
@@ -127,9 +128,16 @@ def requests():
         first = p + .02 + rng.random()*.04
         tpot = rng.uniform(10, 17)
         elapsed = first + (out-1)*tpot/1000
-        rows.append(dict(index=i+1, id=f"demo-{i+1}", prompt=n, output=out, start=t,
-                         end=t+elapsed, ttft_s=first, tpot_ms=tpot, e2e_s=elapsed,
+        rows.append(dict(index=i+1, id=f"demo-{i+1}", prompt=n, output=out,
+                         ttft_s=first, tpot_ms=tpot, e2e_s=elapsed,
                          p_s=p, queue_s=queue, blocks=math.ceil(n/128), kv_port=23270))
+    # Exercise the same monotonic clock conversion as vLLM benchmark archives.
+    starts = [1024 + i/20 for i in range(len(rows))]
+    latencies = [r["e2e_s"] for r in rows]
+    metrics = dict(completed=len(rows), start_times=starts, latencies=latencies,
+                   duration=starts[-1] - starts[0] + max(latencies))
+    for row, timing in zip(rows, client_rows(dict(metrics=metrics))):
+        row.update(timing)
     return rows
 
 
@@ -223,7 +231,7 @@ def main():
                   server=dict(instances=[server(s) for s in "PD"]), start_unix=START, seconds=seconds,
                   requests=rows, metrics_timeseries=info, reproduction=entry, process_observation=observation,
                   model_config=dict(architectures=["LlamaForCausalLM"]), runtime=WARNING,
-                  image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.6",
+                  image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.7",
                   environments=[dict(example=True,python="3.11",accelerators="8 × NPU",speculative_config=SPEC)],
                   metrics=dict(completed=len(rows),failed=0,duration=seconds,request_throughput=len(rows)/seconds,
                                total_input_tokens=sum(r["prompt"] for r in rows),total_output_tokens=sum(r["output"] for r in rows)))
