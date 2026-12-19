@@ -10,7 +10,7 @@ import uuid
 from urllib.parse import urlsplit
 
 from .. import config
-from . import metrics_process, reproduction
+from . import DEFAULT_INTERVAL_MS, metrics_process, reproduction
 
 
 def register(sub):
@@ -61,7 +61,7 @@ def run(args):
             targets.append(dict(kind='log',role=role,target_id=role+'_log',path=log))
     if args.npu:
         targets.append(dict(kind='npu',target_id='local_npu'))
-    settings = dict(interval_ms=5000,timeout_ms=1500,targets=targets)
+    settings = dict(interval_ms=DEFAULT_INTERVAL_MS,timeout_ms=1500,targets=targets)
     child_env = dict(os.environ, BMV_DISABLE='1')
     record = dict(id=rid,run_id=rid,schema='bvd.external.1',server=dict(instances=nodes),
                   reproduction=dict(reproduction.snapshot(cmd,env=child_env,scripts=args.scripts),

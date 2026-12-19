@@ -133,6 +133,23 @@ class Telemetry(unittest.TestCase):
             for role in ("P", "D"):
                 self.assertGreaterEqual(info["summary"][role]["delta"]["completed"], 1)
 
+    def test_capture_default_interval(self):
+        import argparse
+        from benchvision_dump.capture import external
+
+        parser = argparse.ArgumentParser()
+        external.register(parser.add_subparsers())
+        args = parser.parse_args(["capture", "--p", "http://localhost:8000",
+                                  "--d", "http://localhost:8001", "--", "true"])
+        with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {"BMV_HOME": root}):
+            with patch.object(external.metrics_process, "launch", return_value=None), \
+                    patch.object(config, "atomic_write_json") as save:
+                with self.assertRaisesRegex(RuntimeError, "采集未启用"):
+                    external.run(args)
+                settings = save.call_args.args[1]
+                self.assertEqual(settings["interval_ms"], 1000)
+                self.assertEqual(settings["timeout_ms"], 1500)
+
     def test_background_and_disable(self):
         from benchvision_dump.capture.metrics_process import launch
         with tempfile.TemporaryDirectory() as root, patch.dict(os.environ, {

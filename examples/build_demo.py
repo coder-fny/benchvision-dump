@@ -10,6 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 from benchvision_dump.report_data import client_rows
+from benchvision_dump.capture import DEFAULT_INTERVAL_MS
 from benchvision_dump.capture.envbaseline import digest
 from benchvision_dump.capture.metric_values import COUNTERS, Series
 
@@ -20,7 +21,7 @@ URL = {side: f"http://127.0.0.1:{port}" for side, port in PORTS.items()}
 MODEL = "demo-model"
 SALT = "demo-round-01"
 SPEC = {"method": "ngram", "num_speculative_tokens": 3, "prompt_lookup_max": 5}
-WARNING = "BenchVision v0.6.8 · 合成示例 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。"
+WARNING = "BenchVision v0.6.8 · 合成示例 · bvd capture 默认每秒采样一次 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。"
 
 
 def script(name, text):
@@ -110,7 +111,7 @@ def client():
 2. 先安装 BenchVision 并初始化基线。示例基线为 OMP_NUM_THREADS=2、DEMO_DEBUG=1、PYTHONHASHSEED=0。
    在独立终端执行 bash prefill.sh 和 bash start-decode.sh >decode.log 2>&1，等待服务就绪。
 3. 先用 benchmark.sh 中的客户端命令加 --smoke 做单请求验证。
-4. 确认 result.json 不存在后，执行 bash capture.sh，它会调用 benchmark.sh。
+4. 确认 result.json 不存在后，执行 bash capture.sh，它会调用 benchmark.sh。bvd capture 默认每秒采样一次，超时错过的周期不补发。
    只想直接运行客户端时执行 bash benchmark.sh。两种入口任选一种。
    每轮更换 --salt 的值。展示的合成请求不用于复现真实吞吐或缓存命中率。
 """)]
@@ -224,7 +225,7 @@ def main():
     targets = [dict(kind="vllm",role=s,target_id=s,url=URL[s]) for s in "PD"]
     targets.extend([dict(kind="npu",target_id="npu"),dict(kind="log",role="D",target_id="D_log")])
     seconds = max(r["end"] for r in rows)
-    info = dict(path="metrics/demo-1p1d.jsonl.gz", targets=targets, summary=summary, interval_s=1,
+    info = dict(path="metrics/demo-1p1d.jsonl.gz", targets=targets, summary=summary, interval_s=DEFAULT_INTERVAL_MS/1000,
                 snapshots=len(samples), errors=0, collector=dict(cpu_seconds=.31,child_cpu_seconds=.09,
                 peak_rss_kib=27300,nice=10))
     record = dict(schema="bvd.pd.1", run_id="demo-1p1d", simulation=True, client=options, config=options,

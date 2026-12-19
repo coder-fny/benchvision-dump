@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from benchvision_dump import config, perfmeta
-from . import metric_events, pdinfo
+from . import DEFAULT_INTERVAL_MS, metric_events, pdinfo
 from .metric_values import Series
 
 _LIMIT = 8 * 1024 * 1024
@@ -93,7 +93,7 @@ def _identity(target, lines):
 
 
 class Sampler:
-    def __init__(self, targets, interval=1, duration=7200, timeout=0.8, directory=None):
+    def __init__(self, targets, interval=DEFAULT_INTERVAL_MS / 1000, duration=7200, timeout=0.8, directory=None):
         if not (0.1 <= interval <= 60 and interval < duration <= 86400 and 0 < timeout <= 60):
             raise ValueError("invalid sampling timing")
         self.interval, self.duration, self.timeout = interval, duration, timeout
@@ -302,7 +302,7 @@ def start(base_url, meta, *, discover_router=False, directory=None):
     targets = targets + opts.get("extra_targets", [])
     if not targets:
         return None
-    sampler = Sampler(targets, opts.get("interval_ms", 1000) / 1000,
+    sampler = Sampler(targets, opts.get("interval_ms", DEFAULT_INTERVAL_MS) / 1000,
                       opts.get("duration_ms", 7200000) / 1000,
                       opts.get("timeout_ms", 800) / 1000, directory=directory)
     try:
