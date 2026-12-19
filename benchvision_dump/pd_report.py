@@ -247,29 +247,37 @@ def deployment(data):
     return topology, panel
 
 
+def latency_stats(rows, metrics, token):
+    """Use each published statistic independently, then fill gaps from requests."""
+    from .report_data import number
+    tpot = token == "tpot"
+    key, scale = ("tpot_ms", 1) if tpot else ("ttft_s", 1000)
+    successful = [r for r in rows if "error" not in r]
+    if tpot and successful and all(r.get("output") == 1 for r in successful):
+        return ["-"] * 7
+    values = [r[key] * scale for r in successful if number(r.get(key))
+              and (not tpot or r.get("output") is None or number(r["output"]) and r["output"] > 1)]
+    if not values and not rows and not metrics.get("failed"):
+        values = [v * 1000 for v in metrics.get(token+"s") or [] if number(v)]
+    stats = distribution(values) if values else [None] * 7
+    for i, prefixes in enumerate((("mean",), ("min",), ("p50", "median"), ("p90",),
+                                  ("p95",), ("p99",), ("max",))):
+        for prefix in prefixes:
+            raw = metrics.get(prefix + "_" + token + "_ms")
+            if number(raw) and not isinstance(raw, bool):
+                stats[i] = raw
+                break
+    return stats
+
+
 def latency_cards(rows, metrics=None):
-    metrics = metrics or {}
     panels = []
-    for label, key, scale in (("TTFT · 首 Token 延迟","ttft_s",1000),
-                              ("TPOT · 每输出 Token 耗时","tpot_ms",1)):
-        values = [r[key]*scale for r in rows if "error" not in r and
-                  isinstance(r.get(key),(int,float)) and math.isfinite(r[key])
-                  and r[key]>=0 and (key!="tpot_ms" or r.get("output",2)>1)]
-        token = "ttft" if key=="ttft_s" else "tpot"
-        single = token=="tpot" and bool(rows) and all(r.get("output")==1 for r in rows)
-        if not values and not single:
-            values = [v*1000 for v in metrics.get(token+"s",[]) if isinstance(v,(float,int)) and v>=0]
-        stats = distribution(values) if values else None
+    for label, token in (("TTFT · 首 Token 延迟", "ttft"), ("TPOT · 每输出 Token 耗时", "tpot")):
+        stats = latency_stats(rows, metrics or {}, token)
         cells = []
-        for name,idx in (("平均",0),("P50",2),("P90",3)):
-            value = stats[idx] if stats else None
-            prefixes = {0:["mean"],2:["p50","median"],3:["p90"]}[idx]
-            for prefix in prefixes:
-                raw = metrics.get(prefix+"_"+token+"_ms")
-                if isinstance(raw,(float,int)):
-                    value = raw
-                    break
-            text = "-" if single else "—" if value is None else (f"{value:.6f}" if 0<value<0.01 else f"{value:,.2f}")
+        for name, idx in (("平均", 0), ("P50", 2), ("P90", 3)):
+            value = stats[idx]
+            text = "-" if value == "-" else "—" if value is None else (f"{value:.6f}" if 0<value<0.01 else f"{value:,.2f}")
             cells.append(f'<div><small>{name}</small><b>{text}</b></div>')
         panels.append(f'<article><strong>{label}</strong><small>ms</small><div>{"".join(cells)}</div></article>')
     return '<div class="latency-cards">'+''.join(panels)+'</div>'
@@ -728,8 +736,12 @@ def render(args):
     stats = [(k,label,values(k)) for k,label in [
         ("prompt","输入 tokens"),("output","输出 tokens"),("p_s","P 返回 s"),
         ("queue_s","排队 s"),("ttft_s","TTFT s"),("tpot_ms","TPOT ms"),("e2e_s","端到端 s")]]
+    tpot_stats = latency_stats(rows, metrics, "tpot")
     h += table(["指标","均值","最小","P50","P90","P95","P99","最大"],
-               [[label]+distribution(v) for k,label,v in stats if v])
+               [[label] + (tpot_stats if k == "tpot_ms" else distribution(v))
+                for k,label,v in stats if v or (k == "tpot_ms" and any(x is not None for x in tpot_stats))])
+    if values("tpot_ms"):
+        h += "<p>TPOT 优先采用客户端原始统计。缺少逐请求 TPOT 时，按（端到端耗时 − TTFT）÷（输出 Token 数 − 1）计算，排除单 Token 请求。</p>"
     h += '<div class="pair"><div id="input"></div><div id="output"></div></div></section>'
     if rows and all(number(r.get("start")) and number(r.get("ttft_s")) for r in rows):
         h += '<section><h2>首 token 长尾 · 按发出时间分组</h2>'

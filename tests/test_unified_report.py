@@ -62,6 +62,30 @@ class UnifiedReport(unittest.TestCase):
                     self.assertEqual(list(payload[1]),dict(prefill_only=["P"], decode_only=["D"],
                                                           pd_disaggregated=["P","D"],single=["S"])[mode])
 
+    def test_tpot_fallback_and_summary_priority(self):
+        metrics = dict(completed=3, output_lens=[3, 2, 1], ttfts=[1, 1, 1],
+                       latencies=[1.5, 2, 1], tpots=[None, .125, 0],
+                       mean_tpot_ms=0, median_tpot_ms=140, p50_tpot_ms=141,
+                       p95_tpot_ms=310, p99_tpot_ms=330)
+        rows = report_data.client_rows(dict(metrics=metrics))
+        self.assertEqual([r.get("tpot_ms") for r in rows], [250, 125, None])
+        self.assertEqual(pd_report.latency_stats(rows, metrics, "tpot"),
+                         [0, 125, 141, 250, 310, 330, 250])
+        self.assertIn(">250.00<", pd_report.latency_cards(rows, metrics))
+        metrics["p90_tpot_ms"] = 240
+        self.assertIn(">240.00<", pd_report.latency_cards(rows, metrics))
+
+    def test_external_tpot_and_invalid_requests(self):
+        good = dict(output=5, e2e_s=1.5, ttft_s=1)
+        requests = [good, dict(good, tpot_ms=0), dict(good, output=1),
+                    dict(good, error="failed"), dict(good, ttft_s=2),
+                    dict(good, e2e_s=None), dict(good, output=None)]
+        rows = report_data.client_rows(dict(requests=requests))
+        self.assertEqual([r.get("tpot_ms") for r in rows],
+                         [125, 0, None, None, None, None, None])
+        self.assertNotIn("tpot_ms", good)
+        self.assertEqual(pd_report.latency_stats([rows[2]], {"mean_tpot_ms":0}, "tpot"), ["-"]*7)
+
     def test_render_duration(self):
         series = {}
         for target, kind, seconds, count in [("P0", "completion", 1, 2), ("P1", "chat", 2, 8)]:

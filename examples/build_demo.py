@@ -230,7 +230,8 @@ def main():
                 peak_rss_kib=27300,nice=10))
     record = dict(schema="bvd.pd.1", run_id="demo-1p1d", simulation=True, client=options, config=options,
                   server=dict(instances=[server(s) for s in "PD"]), start_unix=START, seconds=seconds,
-                  requests=rows, metrics_timeseries=info, reproduction=entry, process_observation=observation,
+                  requests=[{k: v for k, v in row.items() if k != "tpot_ms"} for row in rows],
+                  metrics_timeseries=info, reproduction=entry, process_observation=observation,
                   model_config=dict(architectures=["LlamaForCausalLM"]), runtime=WARNING,
                   image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.8",
                   environments=[dict(example=True,python="3.11",accelerators="8 × NPU",speculative_config=SPEC)],

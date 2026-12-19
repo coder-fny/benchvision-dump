@@ -8,7 +8,7 @@
 ![Python](https://img.shields.io/badge/Python-3.9%2B-42658A)
 ![Dependencies](https://img.shields.io/badge/runtime_dependencies-0-374B58)
 
-**[在线体验交互报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-1s)** · [启动脚本示例](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-1s#replay) · [快速开始](#快速开始) · [本地生成](#试用示例) · [使用指南](docs/guide.md) · [更新说明](docs/releases/0.6.8.md)
+**[在线体验交互报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-tpot)** · [启动脚本示例](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-tpot#replay) · [快速开始](#快速开始) · [本地生成](#试用示例) · [使用指南](docs/guide.md) · [更新说明](docs/releases/0.6.8.md)
 
 </div>
 
@@ -16,15 +16,17 @@
 
 BenchVision（`bvd`）自动记录 vLLM 压测结果、服务指标、启动命令和运行环境。沿用现有的 `vllm bench serve` 命令，压测结束后用浏览器打开一个 HTML 文件即可分析。支持普通部署、单 P、单 D 和 PD 分离。
 
-[![BenchVision 报告预览，1P1D 双端对比显示第 33 秒 Prefill 排队 52 个请求，Decode 排队 6 个请求](docs/assets/overview.png)](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-1s)
+[![BenchVision 报告预览，1P1D 双端对比显示第 33 秒 Prefill 排队 52 个请求，Decode 排队 6 个请求](docs/assets/overview.png)](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-tpot)
 
 *1P1D 合成示例，含 1,200 条请求。第 33 秒，P 端排队 52 个请求，D 端排队 6 个。图中数值仅用于演示。*
 
 **v0.6.8 默认生成完整单文件 HTML**。自动报告和 `bvd pd-report` 都只需传递一个 HTML，离线打开即可查看图表和报告中保存的原始结果。大块 JSON 压缩内嵌，可在「原始记录」下载。大规模服务端指标按需解压，建议使用支持 `DecompressionStream` 的现代浏览器。
 
-[试用原始服务指标](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-1s#allmetrics) · 搜索「排队」，按节点和引擎筛选，最多同时对比 8 条曲线。勾选「仅看有变化」排除恒定值，选择累积计数器可切换到每秒速率。
+[试用原始服务指标](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-tpot#allmetrics) · 搜索「排队」，按节点和引擎筛选，最多同时对比 8 条曲线。勾选「仅看有变化」排除恒定值，选择累积计数器可切换到每秒速率。
 
-支持 vLLM 的 `start_times` 和 `latencies`。旧归档中若已保存完整、逐条对应的成功请求时间，重新生成报告即可查看[客户端输入 TPS、输出 TPS 和完成 QPS](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-1s#tokens)，无需重新压测。
+支持 vLLM 的 `start_times` 和 `latencies`。旧归档中若已保存完整、逐条对应的成功请求时间，重新生成报告即可查看[客户端输入 TPS、输出 TPS 和完成 QPS](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-tpot#tokens)，无需重新压测。
+
+TPOT 优先使用客户端提供的各项统计值，缺失的分位数从逐请求数据计算。缺少逐请求 TPOT 时，按 `(端到端耗时 - TTFT) / (输出 Token 数 - 1)` 补算。仅输出一个 Token 时显示 `-`。
 
 ## 快速开始
 
@@ -73,7 +75,7 @@ vllm bench serve --model /path/to/model --base-url http://127.0.0.1:8000 \
 
 ## 试用示例
 
-**[直接打开 1P1D 示例报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-1s)**，无需安装。
+**[直接打开 1P1D 示例报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-tpot)**，无需安装。
 
 想在本地生成同一份报告？安装 BenchVision 后运行以下命令即可，无需模型或加速卡。
 
@@ -84,9 +86,9 @@ bvd pd-report demo-1p1d.zip -o demo.html
 
 打开 `demo.html`，在「请求与吞吐趋势」选择 **双端对比 → Waiting**，悬停在第 33 秒查看两端读数。再切换到 **P · Prefill → 各 DP 多线**，看每个引擎的排队情况。
 
-打开[环境变量基线与差异](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-1s#env-diff)，对照安装时和服务启动时的值。示例中 `OMP_NUM_THREADS` 从 2 改为 P 端的 4 和 D 端的 8，`DEMO_DEBUG` 在两端都已移除。
+打开[环境变量基线与差异](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-tpot#env-diff)，对照安装时和服务启动时的值。示例中 `OMP_NUM_THREADS` 从 2 改为 P 端的 4 和 D 端的 8，`DEMO_DEBUG` 在两端都已移除。
 
-想看服务怎么启动？打开[复现配置](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-1s#replay)，展开「启动与压测命令及环境变量」，查看 P、D 的自定义变量、变更状态和脚本行号，分别复制启动和压测命令。也可直接下载脚本 ZIP，里面包含五份 Shell 模板和使用说明。示例使用合成数据，运行前请按实际模型和硬件调整配置。
+想看服务怎么启动？打开[复现配置](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-tpot#replay)，展开「启动与压测命令及环境变量」，查看 P、D 的自定义变量、变更状态和脚本行号，分别复制启动和压测命令。也可直接下载脚本 ZIP，里面包含五份 Shell 模板和使用说明。示例使用合成数据，运行前请按实际模型和硬件调整配置。
 
 ## 接入 PD 分离
 

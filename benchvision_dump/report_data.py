@@ -8,9 +8,28 @@ def number(value):
     return isinstance(value, (int, float)) and math.isfinite(value) and value >= 0
 
 
+def with_tpot(row):
+    """Normalize one successful request without modifying the archived data."""
+    row = dict(row)
+    count = row.get("output")
+    if "error" in row or (number(count) and count <= 1):
+        row.pop("tpot_ms", None)
+        return row
+    if number(row.get("tpot_ms")) and not isinstance(row["tpot_ms"], bool):
+        return row
+    row.pop("tpot_ms", None)
+    elapsed, first = row.get("e2e_s"), row.get("ttft_s")
+    if (all(number(x) and not isinstance(x, bool) for x in (elapsed, first, count))
+            and count > 1 and int(count) == count and elapsed >= first):
+        value = (elapsed - first) * 1000 / (count - 1)
+        if math.isfinite(value):
+            row["tpot_ms"] = value
+    return row
+
+
 def client_rows(data):
     if data.get("requests"):
-        return data["requests"]
+        return [with_tpot(r) for r in data["requests"]]
     metrics = data.get("metrics") or {}
     fields = dict(input_lens="prompt", output_lens="output", ttfts="ttft_s",
                   latencies="e2e_s", tpots="tpot_ms", queue_times="queue_s",
@@ -33,12 +52,10 @@ def client_rows(data):
         return []
     result = []
     for i in range(int(n)):
-        row = {key: a[i] for key, a in arrays.items() if number(a[i])}
+        row = {key: a[i] for key, a in arrays.items() if number(a[i]) and not isinstance(a[i], bool)}
         row["index"] = i + 1
         if "tpot_ms" in row:
             row["tpot_ms"] *= 1000
-        if row.get("output", 2) <= 1:
-            row.pop("tpot_ms", None)
         if "end" not in arrays and "start" in row and "e2e_s" in row:
             row["end"] = row["start"] + row["e2e_s"]
         if "start" in row and "end" in row and row["end"] < row["start"]:
@@ -46,7 +63,7 @@ def client_rows(data):
         for key in ("start", "end"):
             if key in row and (not number(duration) or row[key] > duration):
                 row.pop(key)
-        result.append(row)
+        result.append(with_tpot(row))
     return result
 
 
