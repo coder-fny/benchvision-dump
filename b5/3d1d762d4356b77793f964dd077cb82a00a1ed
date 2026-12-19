@@ -1,0 +1,43 @@
+README.md
+  s_99fc3e31c2c2f2::t_151ac6023ce5be 11,19,23-26,29,31,42,73,83,94,96
+benchvision_dump/autohook.py
+  s_99fc3e31c2c2f2::t_bf59ee6ae00a7d 396-399,408-413
+benchvision_dump/capture/eplb.py
+  s_99fc3e31c2c2f2::t_d249deaaf91b02 1-210
+benchvision_dump/capture/metric_events.py
+  s_99fc3e31c2c2f2::t_ebcf6b273e5ed2 13-15,23-25,29-30,36,77
+benchvision_dump/capture/metrics_sampler.py
+  s_99fc3e31c2c2f2::t_e59dc6cb1493a8 141,146-153,208-210,321-322
+benchvision_dump/endpoint_plugin.py
+  s_99fc3e31c2c2f2::t_fbedeb5d5a89b1 55-64
+benchvision_dump/ep_report.py
+  s_99fc3e31c2c2f2::t_873a8302fdb263 1-98
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_deb5f50189cdf9 15,690,762-764,889,986,1011,1013,1023,1379,1382,1402
+docs/guide.md
+  s_99fc3e31c2c2f2::t_6ad67bb46b4901 9,23,36,51-59,68,244-253
+docs/releases/0.6.8.md
+  s_99fc3e31c2c2f2::t_3406d8b85e4a6b 1-6,23,29
+examples/build_demo.py
+  s_99fc3e31c2c2f2::t_d22dc8ead87c74 56-58,148-167,230-233,235,263
+install.sh
+  s_99fc3e31c2c2f2::t_5ee26e4b576f5c 10,13
+tests/test_eplb.py
+  s_99fc3e31c2c2f2::t_82ef870f68715f 1-107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b53d1d762d4356b77793f964dd077cb82a00a1ed",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}
