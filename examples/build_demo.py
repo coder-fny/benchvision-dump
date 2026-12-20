@@ -10,7 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 from benchvision_dump.report_data import client_rows
-from benchvision_dump.capture import DEFAULT_INTERVAL_MS
+from benchvision_dump.capture import DEFAULT_INTERVAL_MS, DEFAULT_TIMEOUT_MS
 from benchvision_dump.capture.envbaseline import digest
 from benchvision_dump.capture.metric_values import COUNTERS, Series
 
@@ -21,7 +21,7 @@ URL = {side: f"http://127.0.0.1:{port}" for side, port in PORTS.items()}
 MODEL = "demo-model"
 SALT = "demo-round-01"
 SPEC = {"method": "ngram", "num_speculative_tokens": 3, "prompt_lookup_max": 5}
-WARNING = "BenchVision v0.6.9 · 合成示例 · bvd capture 默认每秒采样一次 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。"
+WARNING = "BenchVision v0.6.10 · 合成示例 · bvd capture 默认每秒采样一次 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。"
 
 
 def script(name, text):
@@ -227,8 +227,15 @@ def sample_side(side, rows, samples):
         label = '{request_type="completion"}'
         raw.append(f"vllm:request_render_duration_seconds_sum{label} {sum(s['request_render_duration'] for s in stages)}")
         raw.append(f"vllm:request_render_duration_seconds_count{label} {sum(c['completed'] for c in counts)}")
-        samples.append(dict(timestamp_unix=START+t,target_id=side,role=side,kind="vllm",samples=raw,
-                            **series.update(raw,t,{"run_id":"demo-"+side})))
+        # A slow D scrape misses five ticks. The simulated engines and logs keep running.
+        if side == "D" and 21 <= t < 27:
+            if t == 21:
+                samples.append(dict(timestamp_unix=START+t, target_id=side, role=side,
+                                    kind="vllm", error="TimeoutError"))
+                series.mark_gap()
+        else:
+            samples.append(dict(timestamp_unix=START+t,target_id=side,role=side,kind="vllm",samples=raw,
+                                **series.update(raw,t,{"run_id":"demo-"+side})))
         if side == "P" and t == 63:
             samples[-1]["events"] = [e for i in range(1, 61) for e in expert_events(side, i)]
             for e in samples[-1]["events"]:
@@ -260,14 +267,15 @@ def main():
     targets.extend([dict(kind="npu",target_id="npu"),dict(kind="log",role="D",target_id="D_log")])
     seconds = max(r["end"] for r in rows)
     info = dict(path=f"metrics/{DEMO_ID}.jsonl.gz", targets=targets, summary=summary, interval_s=DEFAULT_INTERVAL_MS/1000,
-                snapshots=len(samples), errors=0, collector=dict(cpu_seconds=.31,child_cpu_seconds=.09,
+                timeout_s=DEFAULT_TIMEOUT_MS/1000, missed={"P":0,"D":5},
+                snapshots=len(samples)-1, errors=1, collector=dict(cpu_seconds=.31,child_cpu_seconds=.09,
                 peak_rss_kib=27300,nice=10))
     record = dict(schema="bvd.pd.1", run_id=DEMO_ID, simulation=True, client=options, config=options,
                   server=dict(instances=[server(s) for s in "PD"]), start_unix=START, seconds=seconds,
                   requests=[{k: v for k, v in row.items() if k != "tpot_ms"} for row in rows],
                   metrics_timeseries=info, reproduction=entry, process_observation=observation,
                   model_config=dict(architectures=["MixtralForCausalLM"]), runtime=WARNING,
-                  image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.9",
+                  image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.10",
                   environments=[dict(example=True,python="3.11",accelerators="8 × NPU",speculative_config=SPEC)],
                   metrics=dict(completed=len(rows),failed=0,duration=seconds,request_throughput=len(rows)/seconds,
                                itls=[[r["tpot_ms"]/1000] * (r["output"]-1) for r in rows],

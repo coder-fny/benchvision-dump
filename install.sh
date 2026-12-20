@@ -5,12 +5,12 @@ python_bin=${PYTHON:-python3}
 if [ "$#" -eq 0 ]; then
     tmp=$(mktemp -d)
     trap 'rm -f -- "$wheel"; rmdir -- "$tmp"' EXIT
-    wheel="$tmp/benchvision_dump-0.6.9-py3-none-any.whl"
+    wheel="$tmp/benchvision_dump-0.6.10-py3-none-any.whl"
     curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' \
-        "https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.9/${wheel##*/}?sha256=ba1c36defcbe" -o "$wheel"
+        "https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.10/${wheel##*/}?sha256=e8c711ccc7a8" -o "$wheel"
     "$python_bin" - "$wheel" <<'PYTHON'
 import hashlib, pathlib, sys
-expected = "ba1c36defcbe4753493425ed8af53cb64f606d1468e9a718c2591f82a8cec0f0"
+expected = "e8c711ccc7a8a7dd8cd8c8f7e0f9b8e032c99dcf524df3fa533fefd743090d99"
 if hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest() != expected:
     sys.exit("BenchVision wheel SHA-256 mismatch. Installation stopped.")
 PYTHON

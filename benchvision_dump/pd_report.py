@@ -73,7 +73,7 @@ def restore_ratios(samples):
         "spec_decode_num_drafts_total"))
     for sample in samples:
         key = sample.get("target_id")
-        if not key or sample.get("error") or sample.get("discontinuity"):
+        if not key or sample.get("error") or sample.get("discontinuity") or sample.get("gap_s"):
             series.pop(key, None)
             if sample.get("error") or not key:
                 continue
@@ -638,6 +638,8 @@ def render(args):
             summary = info.get("summary",{}).get(target,{})
             delta = summary.get("delta",{})
             group = [s for s in samples if s["target_id"]==target and (s.get("engines") or s.get("rates"))]
+            if summary.get("estimated"):
+                missing.append(f"{target} 跨缺口累计值为估算，服务身份未核实")
             if not summary.get("identity_verified") or summary.get("incomplete"):
                 missing.append(target+" 引擎或采样连续性未完全验证")
             if len(keys)==1 and n is not None and delta.get("completed")!=n:
@@ -821,8 +823,21 @@ def render(args):
     for target in info.get("targets",[]):
         key=target["target_id"]
         g=[s for s in samples if s["target_id"]==key]
-        coverage.append([key,info.get("snapshots") if data.get("recovered") else len(g),sum("error" in s for s in g),sum(s.get("complete")==False for s in g),sum(len(s.get("events",[])) for s in g)])
-    h+=table(["来源","快照","错误","不完整","事件"],coverage)
+        errs=sum("error" in s for s in g)
+        timeouts=sum("timeout" in str(s.get("error","")).lower() for s in g)
+        ok=[s["timestamp_unix"] for s in g if "error" not in s]
+        longest=max((b-a for a,b in zip(ok,ok[1:])),default=None)
+        legacy=data.get("recovered")
+        coverage.append([key,len(g) if not legacy else None,
+                         f"{(len(g)-errs)*100/len(g):.2f}%" if g and not legacy else "-",
+                         errs if not legacy else None,timeouts if not legacy else None,
+                         info.get("missed",{}).get(key),longest,
+                         sum(s.get("complete")==False for s in g),sum(len(s.get("events",[])) for s in g)])
+    h+=table(["来源","尝试","成功率","错误","超时","跳过","最长有效采样间隔 s","不完整","事件"],coverage)
+    if any(row[4] or row[5] for row in coverage):
+        h+='<p>采样告警 · 成功率按实际尝试计算，跳过的周期不计入分母。跨缺口的累计增量不用于填补逐秒曲线。</p>'
+    if info.get("timeout_s"):
+        h+=f'<small>HTTP 超时 {fmt(info["timeout_s"])} 秒</small>'
     usage=info.get("collector",{})
     h+=table(["采样间隔 s","采集 CPU s","子进程 CPU s","峰值 RSS MiB","nice"],[[info.get("interval_s"),usage.get("cpu_seconds"),usage.get("child_cpu_seconds"),usage.get("peak_rss_kib",0)/1024,usage.get("nice")]])
     observation = meta.get("process_observation") or {}
@@ -983,7 +998,7 @@ function addGuide(id,groups,x,y,width,labels,duration){
   const loc=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())
   if(loc.x<68||loc.x>width-34||loc.y<10||loc.y>201){hideTip();return}
   const time=(loc.x-75)*duration/(width-116)
-  const nearest=visible.map(g=>g.reduce((a,b)=>!a||Math.abs(b[0]-time)<Math.abs(a[0]-time)?b:a,null))
+  const nearest=visible.map(g=>g.find(p=>p.length===5&&p[3]<time&&time<p[4])||g.reduce((a,b)=>!a||Math.abs(b[0]-time)<Math.abs(a[0]-time)?b:a,null))
   const anchor=nearest.find(Boolean)
   if(!anchor){hideTip();return}
   hideTip()
@@ -1028,6 +1043,12 @@ function plot(id,groups,labels,colors=['#008a73','#617698'],compare=false){
  const tick=v=>id==='rawplot'&&(Math.abs(v)>=1e6||Math.abs(v)>0&&Math.abs(v)<.01)?v.toExponential(1):Number(v.toFixed(2))
  let s='<svg viewBox="0 0 '+width+' 225">'
  for(let i=0;i<=4;i++){let v=min+(max-min)*i/4,t=i*duration/4;s+='<path stroke="#dfe8e8" d="M75 '+y(v)+'H'+(width-41)+'"/><text text-anchor="end" x="67" y="'+(y(v)+4)+'">'+tick(v)+'</text><text text-anchor="middle" x="'+x(t)+'" y="217">'+t.toFixed(1)+' s</text>'}
+ const bands=new Set()
+ for(const g of groups)for(const p of g){
+  if(p.length!==5||p[1]!==null||bands.has(p[2]))continue
+  bands.add(p[2])
+  s+='<rect class="gap" x="'+x(p[3])+'" y="22" width="'+(x(p[4])-x(p[3]))+'" height="170" fill="#e59b36" opacity=".11"/>'
+ }
  groups.forEach((g,j)=>{
   let path='',command='M'
   for(const [t,v] of g){
@@ -1098,8 +1119,20 @@ if(step)widths.add(Number((2*step).toFixed(3)))
 for(const w of [...widths].sort((a,b)=>a-b)){
  if(w>step&&w<duration)serverWindow.add(new Option(w+' 秒',String(w)))
 }
+function markGaps(line,period){
+ if(!period||line.length<2)return line
+ const result=[]
+ let previous
+ for(const point of line){
+  if(previous&&point[0]-previous[0]>1.5*period){
+   result.push([(previous[0]+point[0])/2,null,'采样缺口 '+previous[0].toFixed(1)+'–'+point[0].toFixed(1)+' s',previous[0],point[0]])
+  }
+  result.push(point);previous=point
+ }
+ return result
+}
 function serverLine(data,value,w,rate){
- if(!w)return data.map(p=>[p.t,value(p)])
+ if(!w)return markGaps(data.map(p=>[p.t,value(p)]),step)
  // Each rate represents the interval ending at its timestamp. Assign the
  // whole observation to one bin, tolerating small sampling clock jitter.
  const bins=Array.from({length:Math.ceil(duration/w)},()=>[0,0])
@@ -1200,6 +1233,7 @@ function trend(){
    labels.push(side+' · DP '+rank);colors.push(color)
   })
  }
+ if(lines.some(line=>line.some(p=>p.length===5)))$('hint').textContent+=' 浅橙色表示至少一条曲线有采样缺口，未插值。'
  plot('chart',lines,labels,colors,both)
 }
 menu('series',metrics,trend)

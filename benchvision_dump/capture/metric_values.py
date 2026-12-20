@@ -110,6 +110,14 @@ class Series:
         self.unverified = False
         self.peak = {}
         self.valid_seconds = {}
+        self.after_gap = False
+        self.bridged = 0
+        self.estimated = 0
+        self.last_complete = False
+
+    def mark_gap(self):
+        self.after_gap = True
+        self.gaps += 1
 
     def update(self, lines, now, identity):
         values = parse(lines, self.pool)
@@ -128,6 +136,8 @@ class Series:
                 points = [v[name] for v in values.values()]
                 x = max(points) if name == "kv_cache_usage_perc" else sum(points)
                 self.peak[name] = max(self.peak.get(name, 0), x)
+        bridge, self.after_gap = self.after_gap, False
+        was_complete, self.last_complete = self.last_complete, row["complete"]
         previous = self.previous
         self.previous = (now, values, identity)
         if not previous:
@@ -137,6 +147,9 @@ class Series:
         if identity != last_id or old.keys() != values.keys() or dt <= 0 or not values:
             self.resets += 1
             return dict(row, discontinuity="identity_engine_or_clock")
+        if bridge and (not was_complete or not row["complete"] or
+                       any(values[k].keys() != old[k].keys() for k in values)):
+            return dict(row, discontinuity="incomplete_gap")
         per_rank = {}
         for k, v in values.items():
             keys = (v.keys() & old[k].keys()) - GAUGES - {"allocated_bytes", "capacity_bytes"}
@@ -156,6 +169,12 @@ class Series:
         for key in delta:
             self.valid_seconds[key] = self.valid_seconds.get(key, 0) + dt
             self.total[key] = self.total.get(key, 0) + delta[key]
+        if bridge:
+            # Counter endpoints can recover totals, never per-second observations.
+            self.bridged += 1
+            self.estimated += int(not identity)
+            return dict(row, interval_s=dt, delta=delta, gap_s=dt,
+                        continuity="identified_gap" if identity else "estimated_gap")
         row.update(interval_s=dt, delta=delta, rates=rates(delta, dt),
                    engine_rates={k: rates(d, dt) for k, d in per_rank.items()},
                    continuity="identified" if identity else "unverified")
@@ -163,7 +182,7 @@ class Series:
 
     def summary(self):
         covered = {k: v for k, v in self.total.items() if self.valid_seconds[k] == self.seconds}
-        return dict(seconds=self.seconds, delta=self.total, rates=rates(covered, self.seconds),
+        return dict(seconds=self.seconds, bridged=self.bridged, estimated=self.estimated, delta=self.total, rates=rates(covered, self.seconds),
                     peak=self.peak, resets=self.resets, incomplete=self.gaps,
                     identity_verified=self.seconds > 0 and not self.unverified and not self.resets and not self.gaps,
                     engine_ids=sorted(self.expected))

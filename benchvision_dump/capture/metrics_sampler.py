@@ -17,7 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from benchvision_dump import config, perfmeta
-from . import DEFAULT_INTERVAL_MS, metric_events, pdinfo
+from . import DEFAULT_INTERVAL_MS, DEFAULT_TIMEOUT_MS, metric_events, pdinfo
 from .metric_values import Series
 
 _LIMIT = 8 * 1024 * 1024
@@ -93,7 +93,7 @@ def _identity(target, lines):
 
 
 class Sampler:
-    def __init__(self, targets, interval=DEFAULT_INTERVAL_MS / 1000, duration=7200, timeout=0.8, directory=None):
+    def __init__(self, targets, interval=DEFAULT_INTERVAL_MS / 1000, duration=7200, timeout=DEFAULT_TIMEOUT_MS / 1000, directory=None):
         if not (0.1 <= interval <= 60 and interval < duration <= 86400 and 0 < timeout <= 60):
             raise ValueError("invalid sampling timing")
         self.interval, self.duration, self.timeout = interval, duration, timeout
@@ -203,8 +203,7 @@ class Sampler:
             if hasattr(exc, "code"):
                 row["http_status"] = exc.code
             if key in self.series:
-                self.series[key].previous = None
-                self.series[key].gaps += 1
+                self.series[key].mark_gap()
         if key in self.ep and (final or not target.get("ep_started")):
             target["ep_started"] = True
             row.update(self.ep[key].read(final))
@@ -254,6 +253,8 @@ class Sampler:
             if deadline < now:
                 skipped = math.floor((now - deadline) / self.interval) + 1
                 self.missed[key] += skipped
+                if key in self.series:
+                    self.series[key].mark_gap()
                 deadline += skipped * self.interval
             self.stop_event.wait(min(deadline, self.until) - now)
 
@@ -280,7 +281,7 @@ class Sampler:
                     dest = self.path.with_name(run_id + ".jsonl.gz")
                     self.path.replace(dest)
                     summary = {key: series.summary() for key, series in self.series.items()}
-                    return dict(path="metrics/" + dest.name, interval_s=self.interval,
+                    return dict(path="metrics/" + dest.name, interval_s=self.interval, timeout_s=self.timeout,
                                 endpoints=self.targets, snapshots=self.samples, errors=self.errors,
                                 targets=[{k: v for k, v in src.items() if k in ("target_id", "url", "role", "kind")}
                                          for src in self.sources.values()],
@@ -316,7 +317,7 @@ def start(base_url, meta, *, discover_router=False, directory=None):
         return None
     sampler = Sampler(targets, opts.get("interval_ms", DEFAULT_INTERVAL_MS) / 1000,
                       opts.get("duration_ms", 7200000) / 1000,
-                      opts.get("timeout_ms", 800) / 1000, directory=directory)
+                      opts.get("timeout_ms", DEFAULT_TIMEOUT_MS) / 1000, directory=directory)
     try:
         if (discover_router or filename) and opts.get("eplb", True):
             sampler.enable_eplb()

@@ -52,7 +52,9 @@ class Background:
         self.stop()
         try:
             try:
-                self.proc.wait(timeout=3)
+                # The request in flight and the final snapshot are serial per target.
+                # This wait occurs after the benchmark clock has stopped.
+                self.proc.wait(timeout=15)
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait()

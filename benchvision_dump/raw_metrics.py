@@ -212,10 +212,10 @@ const exploreRaw=(()=>{
    tr.querySelector('i').style.background=palette[j]||'#dfe8eb'
   }
   if(!lines.length){hideTip();$('rawplot').textContent=series.length?'请在下表勾选序列':'没有符合筛选条件的序列';return}
-  const groups=lines.map(({values:a})=>rate?a.slice(1).map(([t,v],i)=>{
+  const groups=lines.map(({values:a})=>markGaps(rate?a.slice(1).map(([t,v],i)=>{
    const [prev,base]=a[i]
-   return [t,t>prev&&v>=base?(v-base)/(t-prev):null]
-  }):a)
+   return [t,t>prev&&v>=base&&(!step||t-prev<=step*1.5)?(v-base)/(t-prev):null]
+  }):a,step))
   plot('rawplot',groups,lines.map(s=>s.title),palette)
  }
  $('rawSearch').oninput=$('rawChanged').onchange=list

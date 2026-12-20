@@ -28,6 +28,50 @@ def metrics(n, rank=0):
 
 
 class Telemetry(unittest.TestCase):
+    def test_counter_gap(self):
+        for identity in (None, "stable"):
+            s = Series()
+            s.update(metrics(1), 1, identity)
+            s.mark_gap()
+            row = s.update(metrics(10), 10, identity)
+            self.assertNotIn("rates", row)
+            self.assertEqual(s.summary()["delta"]["completed"], 9)
+            self.assertEqual(s.summary()["estimated"], int(not identity))
+            self.assertEqual(s.update(metrics(12),11,identity)["rates"]["qps"],2)
+        for after, identity in [(metrics(0),"x"), (metrics(2),"y"), (metrics(2,1),"x")]:
+            s = Series()
+            s.update(metrics(1), 1, "x")
+            s.mark_gap()
+            self.assertIn("discontinuity",s.update(after,10,identity))
+            self.assertFalse(s.total)
+
+    def test_slow_metrics_serial(self):
+        import time
+        from collections import Counter
+        from benchvision_dump.capture.metrics_sampler import Sampler
+        with tempfile.TemporaryDirectory() as tmp:
+            sampler=Sampler(["http://localhost:1","http://localhost:2"],interval=.1,directory=Path(tmp))
+            self.assertEqual(sampler.timeout,5)
+            active=Counter()
+            calls=Counter()
+            peak=Counter()
+            def slow(target):
+                k=target["target_id"]
+                active[k]+=1
+                calls[k]+=1
+                peak[k]=max(active[k],peak[k])
+                time.sleep(.26 if k=="single0" else .005)
+                active[k]-=1
+                return metrics(calls[k]),time.monotonic(),"stable"
+            sampler._http=slow
+            sampler.start()
+            time.sleep(.76)
+            sampler.final_snapshot()
+            result=sampler.finish("slow")
+            self.assertEqual(max(peak.values()),1)
+            self.assertGreater(calls["single1"],calls["single0"])
+            self.assertGreater(result["missed"]["single0"],0)
+
     def test_rates_per_rank(self):
         s = Series()
         s.update(metrics(0)+metrics(0, 1), 1, "x")
@@ -148,7 +192,7 @@ class Telemetry(unittest.TestCase):
                     external.run(args)
                 settings = save.call_args.args[1]
                 self.assertEqual(settings["interval_ms"], 1000)
-                self.assertEqual(settings["timeout_ms"], 1500)
+                self.assertEqual(settings["timeout_ms"], 5000)
 
     def test_background_and_disable(self):
         from benchvision_dump.capture.metrics_process import launch
