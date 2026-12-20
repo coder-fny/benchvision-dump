@@ -23,7 +23,7 @@ class TestRunId(unittest.TestCase):
     def test_run_id_is_stable_within_process(self):
         first = perfmeta.run_id()
         self.assertEqual(first, perfmeta.run_id())
-        self.assertRegex(first, r"^\d{8}-\d{6}_[0-9a-f]{8}$")
+        self.assertRegex(first, r"^\d{8}-\d{6}_[0-9a-f]{32}$")
 
     def test_reset_creates_a_new_id(self):
         first = perfmeta.run_id()
@@ -139,6 +139,14 @@ class TestRecordFields(unittest.TestCase):
             env={},
             perf_meta=perf_meta,
         )
+
+    def test_independent_full_run_ids(self):
+        import uuid
+        ids = [self._build(None)["id"] for _ in range(2)]
+        self.assertNotEqual(*ids)
+        for rid in ids:
+            self.assertRegex(rid, r"^\d{8}-\d{6}_[0-9a-f]{32}$")
+            self.assertEqual(uuid.UUID(rid.split("_")[1]).version, 4)
 
     def test_server_run_id_is_carried_into_record(self):
         rec = self._build({"run_id": "srv-9", "topology_mode": "single", "npus": []})

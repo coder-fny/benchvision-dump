@@ -21,7 +21,7 @@ URL = {side: f"http://127.0.0.1:{port}" for side, port in PORTS.items()}
 MODEL = "demo-model"
 SALT = "demo-round-01"
 SPEC = {"method": "ngram", "num_speculative_tokens": 3, "prompt_lookup_max": 5}
-WARNING = "BenchVision v0.6.8 · 合成示例 · bvd capture 默认每秒采样一次 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。"
+WARNING = "BenchVision v0.6.9 · 合成示例 · bvd capture 默认每秒采样一次 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。"
 
 
 def script(name, text):
@@ -187,10 +187,12 @@ def sample_side(side, rows, samples):
             for r in part:
                 n, out = r["prompt"], r["output"]
                 hits = round(n*(.44+.19*math.sin(t/7+k))) if side=="P" else 0
+                external = round((n-hits)*(.15+.1*math.cos(t/6+k))) if side=="P" else max(0,n-1)
                 size = r["blocks"]*128*16384
                 ms = 1.1+size/5e6
                 c.update(completed=1, prompt_tokens=n, generation_tokens=1 if side=="P" else out,
-                         local_hits=hits, local_queries=n, cached_tokens=hits if side=="P" else n,
+                         local_hits=hits, local_queries=n, external_queries=n-hits,
+                         external_hits=external, cached_tokens=hits+external,
                          transfers=1, transfer_seconds=ms/1000, transfer_bytes=size)
                 if side=="D":
                     rounds = max(1, out//3)
@@ -237,6 +239,10 @@ def sample_side(side, rows, samples):
     return series.summary()
 
 
+# Stable synthetic run ID for reproducible example builds.
+DEMO_ID = "20250101-080000_69ab33cb2e584c69bdf052c945d76c97"
+
+
 def main():
     rows = requests()
     options,entry,observation = client()
@@ -253,15 +259,15 @@ def main():
     targets = [dict(kind="vllm",role=s,target_id=s,url=URL[s]) for s in "PD"]
     targets.extend([dict(kind="npu",target_id="npu"),dict(kind="log",role="D",target_id="D_log")])
     seconds = max(r["end"] for r in rows)
-    info = dict(path="metrics/demo-1p1d.jsonl.gz", targets=targets, summary=summary, interval_s=DEFAULT_INTERVAL_MS/1000,
+    info = dict(path=f"metrics/{DEMO_ID}.jsonl.gz", targets=targets, summary=summary, interval_s=DEFAULT_INTERVAL_MS/1000,
                 snapshots=len(samples), errors=0, collector=dict(cpu_seconds=.31,child_cpu_seconds=.09,
                 peak_rss_kib=27300,nice=10))
-    record = dict(schema="bvd.pd.1", run_id="demo-1p1d", simulation=True, client=options, config=options,
+    record = dict(schema="bvd.pd.1", run_id=DEMO_ID, simulation=True, client=options, config=options,
                   server=dict(instances=[server(s) for s in "PD"]), start_unix=START, seconds=seconds,
                   requests=[{k: v for k, v in row.items() if k != "tpot_ms"} for row in rows],
                   metrics_timeseries=info, reproduction=entry, process_observation=observation,
                   model_config=dict(architectures=["MixtralForCausalLM"]), runtime=WARNING,
-                  image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.8",
+                  image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.9",
                   environments=[dict(example=True,python="3.11",accelerators="8 × NPU",speculative_config=SPEC)],
                   metrics=dict(completed=len(rows),failed=0,duration=seconds,request_throughput=len(rows)/seconds,
                                itls=[[r["tpot_ms"]/1000] * (r["output"]-1) for r in rows],
@@ -271,7 +277,7 @@ def main():
             z.writestr(zipfile.ZipInfo(name),content,compress_type=zipfile.ZIP_DEFLATED)
         ref = digest(BASELINE)
         add("env-baselines/"+ref[7:]+".json", json.dumps(dict(id=ref, env=BASELINE), sort_keys=True))
-        add("runs/demo-1p1d.json",json.dumps(record,ensure_ascii=False,sort_keys=True))
+        add(f"runs/{DEMO_ID}.json",json.dumps(record,ensure_ascii=False,sort_keys=True))
         add("runs/"+info["path"],gzip.compress("\n".join(json.dumps(s,sort_keys=True) for s in samples).encode(),mtime=0))
 
 

@@ -37,7 +37,7 @@ def run(args):
         raise ValueError('引擎数量必须在 1 到 4096 之间')
     if not cmd or (args.result and args.result.exists()):
         raise ValueError('需要压测命令，结果文件必须为新文件')
-    rid = 'capture-'+uuid.uuid4().hex[:12]
+    rid = 'capture-'+uuid.uuid4().hex
     nodes, targets = [], []
     for role in 'PD':
         name = role.lower()

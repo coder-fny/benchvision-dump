@@ -4,11 +4,11 @@
 
 **让每次 vLLM 压测，都留下一份能交互、能追溯的离线报告。**
 
-[![Release](https://img.shields.io/badge/release-v0.6.8-007D6B)](https://github.com/coder-fny/benchvision-dump/releases/tag/v0.6.8)
+[![Release](https://img.shields.io/badge/release-v0.6.9-007D6B)](https://github.com/coder-fny/benchvision-dump/releases/tag/v0.6.9)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-42658A)
 ![Dependencies](https://img.shields.io/badge/runtime_dependencies-0-374B58)
 
-**[在线体验交互报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-ep1)** · [启动脚本示例](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-ep1#replay) · [快速开始](#快速开始) · [本地生成](#试用示例) · [使用指南](docs/guide.md) · [更新说明](docs/releases/0.6.8.md)
+**[在线体验交互报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.9)** · [启动脚本示例](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.9#replay) · [快速开始](#快速开始) · [本地生成](#试用示例) · [使用指南](docs/guide.md) · [更新说明](docs/releases/0.6.9.md)
 
 </div>
 
@@ -16,19 +16,23 @@
 
 BenchVision（`bvd`）自动记录 vLLM 压测结果、服务指标、启动命令和运行环境。沿用现有的 `vllm bench serve` 命令，压测结束后用浏览器打开一个 HTML 文件即可分析。支持普通部署、单 P、单 D 和 PD 分离。
 
-[![BenchVision 报告预览，1P1D 双端对比显示第 33 秒 Prefill 排队 52 个请求，Decode 排队 6 个请求](docs/assets/overview.png)](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-ep1)
+[![BenchVision 报告预览，1P1D 双端对比显示第 33 秒 Prefill 排队 52 个请求，Decode 排队 6 个请求](docs/assets/overview.png)](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.9)
 
 *1P1D 合成示例，含 1,200 条请求。第 33 秒，P 端排队 52 个请求，D 端排队 6 个。图中数值仅用于演示。*
 
-**[查看 EP 负载均衡分析](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-ep1#ep)**　把鼠标移到第 33 秒，P 端均衡度降至 58%。切换到「最大负载」并对照 D 端，观察两端的负载变化。示例为合成数据。
+**[查看 EP 负载均衡分析](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.9#ep)**　把鼠标移到第 33 秒，P 端均衡度降至 58%。切换到「最大负载」并对照 D 端，观察两端的负载变化。示例为合成数据。
 
-本次 v0.6.8 更新需要在服务端与压测端重新安装，并按原命令启动服务。BenchVision 自动读取已有的 EPLB 统计，不主动开启跨卡统计。详见[采集条件](docs/guide.md#ep-负载均衡)。
+升级采集端和服务端后，按原命令启动服务。BenchVision 自动读取已有的 EPLB 统计，不主动开启跨卡统计。详见[采集条件](docs/guide.md#ep-负载均衡)。
 
-**v0.6.8 默认生成完整单文件 HTML**。自动报告和 `bvd pd-report` 都只需传递一个 HTML，离线打开即可查看图表和报告中保存的原始结果。大块 JSON 压缩内嵌，可在「原始记录」下载。大规模服务端指标按需解压，建议使用支持 `DecompressionStream` 的现代浏览器。
+**v0.6.9 默认生成完整单文件 HTML**。自动报告和 `bvd pd-report` 都只需传递一个 HTML，离线打开即可查看图表和报告中保存的原始结果。大块 JSON 压缩内嵌，可在「原始记录」下载。大规模服务端指标按需解压，建议使用支持 `DecompressionStream` 的现代浏览器。
 
-[试用原始服务指标](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-ep1#allmetrics) · 搜索「排队」，按节点和引擎筛选，最多同时对比 8 条曲线。勾选「仅看有变化」排除恒定值，选择累积计数器可切换到每秒速率。
+[试用原始服务指标](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.9#allmetrics) · 搜索「排队」，按节点和引擎筛选，最多同时对比 8 条曲线。勾选「仅看有变化」排除恒定值，选择累积计数器可切换到每秒速率。
 
-支持 vLLM 的 `start_times` 和 `latencies`。旧归档中若已保存完整、逐条对应的成功请求时间，重新生成报告即可查看[客户端输入 TPS、输出 TPS 和完成 QPS](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-ep1#tokens)，无需重新压测。
+**[本地与外部 Prefix Cache 命中率](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.9#tokens)**　切换「本地前缀命中率」和「外部前缀命中率」，比较 P、D 双端或各 DP 的趋势。「实测负载与链路」列出两层各自的命中和查询 token 数。分母不同，两个百分比不能直接相加。外部命中可能包含 P/D 传输，不能直接视为 KV Pool 命中。
+
+**运行编码**随压测记录保存。新运行使用时间戳加完整 UUIDv4（32 位十六进制），`bvd capture` 使用 `capture-` 加完整 UUIDv4。由原 ZIP 或受支持的旧版汇总 HTML 重制时保留原编码，包括旧短码。HTML 的 `benchvision-run-id` 元数据可用于跨目录去重。重新导入没有运行编码的原始压测结果会创建新记录。
+
+支持 vLLM 的 `start_times` 和 `latencies`。旧归档中若已保存完整、逐条对应的成功请求时间，重新生成报告即可查看[客户端输入 TPS、输出 TPS 和完成 QPS](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.9#tokens)，无需重新压测。
 
 TPOT 优先使用客户端提供的各项统计值，缺失的分位数从逐请求数据计算。缺少逐请求 TPOT 时，按 `(端到端耗时 - TTFT) / (输出 Token 数 - 1)` 补算。仅输出一个 Token 时显示 `-`。
 
@@ -39,10 +43,10 @@ TPOT 优先使用客户端提供的各项统计值，缺失的分位数从逐请
 服务端和压测端使用不同环境时，两边分别安装。已经运行的服务需要重启才能加载插件。
 
 ```bash
-curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.8/install.sh?rev=ep1' | bash
+curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.9/install.sh' | bash
 ```
 
-在 vLLM 所用的 Python 环境中执行。脚本默认使用 `python3`，下载并校验 WHL，再调用 `bvd status` 初始化环境基线。首次安装请在设置服务专用变量前执行，重新安装会保留已有基线。之后照常执行 `bash serve.sh`。离线安装可将两个附件下载到本地后执行 `bash install.sh ./benchvision_dump-0.6.8-py3-none-any.whl`。
+在 vLLM 所用的 Python 环境中执行。脚本默认使用 `python3`，下载并校验 WHL，再调用 `bvd status` 初始化环境基线。首次安装请在设置服务专用变量前执行，重新安装会保留已有基线。之后照常执行 `bash serve.sh`。离线安装可将两个附件下载到本地后执行 `bash install.sh ./benchvision_dump-0.6.9-py3-none-any.whl`。
 
 ### 2. 照常启动服务、运行压测
 
@@ -72,7 +76,7 @@ vllm bench serve --model /path/to/model --base-url http://127.0.0.1:8000 \
 | 实际吞吐赶得上发请求的速度吗？ | 对照目标 Request Rate、实测 QPS 和并发上限，再看 Running、Waiting 随时间的变化。 |
 | EP 各卡的专家负载均衡吗？ | [EP 负载均衡分析](docs/guide.md#ep-负载均衡)展示均衡度、平均和最大负载，支持 P、D 对比。需服务已输出 EPLB 日志。 |
 | 哪些请求拖高了首 token 延迟？ | 查看 TTFT 的平均值、P50、P90，点击散点定位请求，核对输入长度和排队时间。 |
-| 输入 TPS 上升，有多少来自缓存？ | 对照输入 TPS、未命中 TPS 和前缀缓存命中率。 |
+| 输入 TPS 上升，有多少来自缓存？ | 对照输入 TPS、未命中 TPS、本地与外部前缀命中率。 |
 | Decode 的投机解码表现如何？ | 一起看输出 TPS、TPOT、投机接收率和平均接收长度。 |
 | 怎么复现上次的结果？ | 在「复现配置」复制已采集的启动命令、环境变量和压测命令。开启脚本快照后还可下载脚本 ZIP。 |
 
@@ -80,20 +84,20 @@ vllm bench serve --model /path/to/model --base-url http://127.0.0.1:8000 \
 
 ## 试用示例
 
-**[直接打开 1P1D 示例报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-ep1)**，无需安装。
+**[直接打开 1P1D 示例报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.9)**，无需安装。
 
 想在本地生成同一份报告？安装 BenchVision 后运行以下命令即可，无需模型或加速卡。
 
 ```bash
-curl -fL https://raw.githubusercontent.com/coder-fny/benchvision-dump/main/examples/demo-1p1d.zip -o demo-1p1d.zip
+curl -fL https://raw.githubusercontent.com/coder-fny/benchvision-dump/v0.6.9/examples/demo-1p1d.zip -o demo-1p1d.zip
 bvd pd-report demo-1p1d.zip -o demo.html
 ```
 
 打开 `demo.html`，在「请求与吞吐趋势」选择 **双端对比 → Waiting**，悬停在第 33 秒查看两端读数。再切换到 **P · Prefill → 各 DP 多线**，看每个引擎的排队情况。
 
-打开[环境变量基线与差异](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-ep1#env-diff)，对照安装时和服务启动时的值。示例中 `OMP_NUM_THREADS` 从 2 改为 P 端的 4 和 D 端的 8，`DEMO_DEBUG` 在两端都已移除。
+打开[环境变量基线与差异](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.9#env-diff)，对照安装时和服务启动时的值。示例中 `OMP_NUM_THREADS` 从 2 改为 P 端的 4 和 D 端的 8，`DEMO_DEBUG` 在两端都已移除。
 
-想看服务怎么启动？打开[复现配置](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.8-ep1#replay)，展开「启动与压测命令及环境变量」，查看 P、D 的自定义变量、变更状态和脚本行号，分别复制启动和压测命令。也可直接下载脚本 ZIP，里面包含五份 Shell 模板和使用说明。示例使用合成数据，运行前请按实际模型和硬件调整配置。
+想看服务怎么启动？打开[复现配置](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.9#replay)，展开「启动与压测命令及环境变量」，查看 P、D 的自定义变量、变更状态和脚本行号，分别复制启动和压测命令。也可直接下载脚本 ZIP，里面包含五份 Shell 模板和使用说明。示例使用合成数据，运行前请按实际模型和硬件调整配置。
 
 ## 接入 PD 分离
 

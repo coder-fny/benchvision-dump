@@ -153,7 +153,7 @@ def build_record(
             pass
 
     now = datetime.now().astimezone()
-    rid = f"{now.strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:8]}"
+    rid = f"{now.strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex}"
 
     server_launch = envpolicy.instance_launch(server or {})
     server_field = {

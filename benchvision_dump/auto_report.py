@@ -80,8 +80,13 @@ def filename(record):
         parts.append(f'QPS{qps:.3f}'[:20])
     if record.get('status') in ('failed','partial','interrupted'):
         parts.append(record['status'])
-    parts.append(_slug((record.get('id') or record['run_id']).split('_')[-1])[-12:])
-    return '_'.join(x for x in parts if x)+'.html'
+    rid = record.get('id') or record['run_id']
+    full = re.search(r'(?:^|[_-])([0-9a-fA-F]{32})$', rid)
+    suffix = full[1] if full else _slug(rid.split('_')[-1])[-12:]
+    # Keep the identity intact even when human-readable labels are long.
+    prefix = '_'.join(x for x in parts if x)
+    end = '_'+suffix+'.html'
+    return prefix.encode()[:255-len(end.encode())].decode(errors='ignore')+end
 
 
 def publish(record, *, archived=True):

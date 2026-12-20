@@ -41,12 +41,23 @@ def fixture(directory, mode):
 
 
 class UnifiedReport(unittest.TestCase):
+    def test_external_cache_recovery(self):
+        samples = [dict(target_id="P",timestamp_unix=i, samples=[
+            f'vllm:external_prefix_cache_hits_total{{engine="0"}} {i*3}',
+            f'vllm:external_prefix_cache_queries_total{{engine="0"}} {i*4}',
+            f'vllm:prefix_cache_hits_total{{engine="0"}} {i*6}',
+            f'vllm:prefix_cache_queries_total{{engine="0"}} {i*10}']) for i in (1,2)]
+        pd_report.restore_ratios(samples)
+        self.assertEqual(samples[1]["rates"]["external_hit_ratio"], .75)
+        self.assertEqual(samples[1]["rates"]["local_hit_ratio"], .6)
+
     def test_all_modes(self):
         with tempfile.TemporaryDirectory() as tmp:
             for mode, title in [("prefill_only","单 P"), ("decode_only","单 D"),
                                 ("pd_disaggregated","PD 分离"), ("single","普通部署")]:
                 with self.subTest(mode=mode):
                     h = fixture(Path(tmp), mode).read_text()
+                    self.assertIn(f'<meta name="benchvision-run-id" content="{mode}">', h)
                     for value in ["<h1>"+title, "<b>-</b>", "不限速 (inf)", "DP 负载均衡分析",
                                   "逐请求明细", "450.00", "请求与吞吐趋势", "复现配置"]:
                         self.assertIn(value,h)
@@ -126,11 +137,14 @@ class UnifiedReport(unittest.TestCase):
         from benchvision_dump.legacy_report import read_summary
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp)/"legacy.html"
-            src.write_text('''<div class="logo">BenchVision</div>example</div>
+            src.write_text('''<div class="logo">BenchVision</div>20261219-031305_aff0e2ac</div>
 <summary>采集覆盖与开销</summary><pre>{}</pre>
 <summary>客户端原始结果</summary><pre>{"completed":2}</pre>
 <div class="recorded-command"><div class="row"><h3>prefill</h3></div><small>argv</small><pre>vllm serve test -dp 8</pre></div>
 <script>const $=id=>document.getElementById(id),duration=5,groups={"P0 / 前缀缓存命中率 %":[[5,90]]};throw 1</script>''')
             data,samples=read_summary(src)
+            out = src.with_name("rebuilt.html")
+            pd_report.render(SimpleNamespace(archive=src, output=out))
+            self.assertIn('<meta name="benchvision-run-id" content="20261219-031305_aff0e2ac">', out.read_text())
             self.assertEqual(samples[0]["rates"]["local_hit_ratio"],.9)
             self.assertEqual(data["server"]["instances"][0]["launch_argv"][-1],"8")

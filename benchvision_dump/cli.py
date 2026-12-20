@@ -189,7 +189,7 @@ def cmd_import(args) -> int:
         conf, metrics, extra = recorder.split_result(obj)
         status = recorder.decide_status(metrics, None)
         ts = datetime.fromtimestamp(p.stat().st_mtime).astimezone()
-        rid = f"{ts.strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex[:8]}"
+        rid = f"{ts.strftime('%Y%m%d-%H%M%S')}_{uuid.uuid4().hex}"
         record = {
             "schema_version": 1, "type": "bench_run", "id": rid,
             "captured_at": ts.isoformat(timespec="seconds"), "source": "import",

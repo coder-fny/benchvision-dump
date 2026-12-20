@@ -45,7 +45,8 @@ def read_summary(filename):
     match = re.search(r'const \$=id=>document.getElementById\(id\),duration=[^,]+,groups=',source)
     if match:
         groups = json.JSONDecoder().raw_decode(source[match.end():])[0]
-        lookup = {"前缀缓存命中率 %":"local_hit_ratio","投机接收率 %":"spec_acceptance_ratio",
+        lookup = {"前缀缓存命中率 %":"local_hit_ratio","本地前缀命中率 %":"local_hit_ratio",
+                  "外部前缀命中率 %":"external_hit_ratio","投机接收率 %":"spec_acceptance_ratio",
                   "投机接收长度 (tokens)":"spec_acceptance_length"}
         for label,points in groups.items():
             target, _, metric = label.partition(" / ")

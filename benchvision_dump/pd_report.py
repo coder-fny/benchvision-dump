@@ -68,6 +68,7 @@ def restore_ratios(samples):
     series = {}
     prefixes = tuple("vllm:"+name for name in (
         "prefix_cache_hits_total", "prefix_cache_queries_total",
+        "external_prefix_cache_hits_total", "external_prefix_cache_queries_total",
         "spec_decode_num_accepted_tokens_total", "spec_decode_num_draft_tokens_total",
         "spec_decode_num_drafts_total"))
     for sample in samples:
@@ -681,7 +682,8 @@ def render(args):
     nodes = deployment_nodes(data)
     title = "PD 分离" if all(nodes.values()) else "单 P" if nodes["P"] else "单 D" if nodes["D"] else topology
     host = "历史 HTML 恢复" if data.get("recovered") else "本机模拟" if sim else "Benchmark"
-    h = STYLE+f'<header><div class="top"><div class="logo"><i></i>BenchVision　<small>Benchmark Report</small></div><span class="tag">{topology}　/　{host}</span></div></header><main>'
+    run_meta = f'<meta name="benchvision-run-id" content="{escape(data["run_id"])}">'
+    h = STYLE.replace('<title>', run_meta+'<title>', 1)+f'<header><div class="top"><div class="logo"><i></i>BenchVision　<small>Benchmark Report</small></div><span class="tag">{topology}　/　{host}</span></div></header><main>'
     h += f'<div class="row hero"><div><div class="over">{escape(date)}　 /　 SINGLE RUN　 /　 {escape(data["run_id"].upper())}</div><h1>{title} · {escape(Path(str(opt.get("model") or "模型未采集")).name)} <span class="label">{topology}</span></h1></div>'
     if records:
         h += f'<button id="csv" class="outline">↓　导出 {len(records):,} 条请求</button>'
@@ -725,9 +727,19 @@ def render(args):
         summary_rows=[]
         for target in target_roles:
             d=info.get("summary",{}).get(target,{}).get("delta",{})
-            hits = 100*d["local_hits"]/d["local_queries"] if d.get("local_queries") and number(d.get("local_hits")) else None
-            summary_rows.append([target,d.get("completed"),hits,d.get("computed_tokens"),d.get("preemptions")])
-        h+=table(["节点","完成","前缀命中率 %","未命中 Token","抢占"],summary_rows)
+            def hit_cell(tier):
+                hits, queries = d.get(tier+"_hits"), d.get(tier+"_queries")
+                if not number(queries) or not number(hits):
+                    return "未采集"
+                if not queries:
+                    return "无查询"
+                percent = 100 * hits / queries
+                rate = "<0.001%" if 0 < percent < 0.001 else fmt(percent)+"%"
+                return f"{rate} · {fmt(hits)} / {fmt(queries)}"
+            summary_rows.append([target,d.get("completed"),hit_cell("local"),hit_cell("external"),
+                                 d.get("computed_tokens"),d.get("preemptions")])
+        h+=table(["节点","完成","本地前缀命中","外部前缀命中","未命中 Token","抢占"],summary_rows)
+        h+='<p>Prefix Cache 分别展示命中率及命中 / 查询 token 数。本地和外部各用本层查询量作分母，命中率不能直接相加。外部命中不能单独证明 KV Pool 命中。</p>'
     if rows and all(r.get("output")==1 for r in rows):
         h+='<p>每条请求仅输出 1 个 token，无后续 token 可计算 TPOT。</p>'
     h+='</section><section><h2>数据核验</h2>'+escape("　·　".join(missing) or "未发现采样断点。")
@@ -1033,7 +1045,7 @@ JS += report_storage.JS + PLOT_JS + r"""
 const palette=['#008a73','#526da1','#ce7819','#9f5598','#348fb2','#b84349','#70832e','#6044bb']
 const metrics={prompt:'输入 TPS',computed_tps:'未命中 TPS',output:'输出 TPS',qps:'完成 QPS',num_requests_running:'Running',num_requests_waiting:'Waiting',
  kv_cache_usage_perc:'KV 使用率 %',transfer_bytes_per_s:'KV 传输 B/s',mean_transfer_ms:'平均传输 ms',
- local_hit_ratio:'前缀缓存命中率',spec_acceptance_ratio:'投机接收率',spec_acceptance_length:'投机接收长度'}
+ local_hit_ratio:'本地前缀命中率',external_hit_ratio:'外部前缀命中率',spec_acceptance_ratio:'投机接收率',spec_acceptance_length:'投机接收长度'}
 const clientKeys=['prompt','output','qps']
 const roles=Object.keys(points),names={P:"P · Prefill",D:"D · Decode",S:"服务端"}
 const available=roles.filter(r=>points[r].length)
@@ -1138,7 +1150,7 @@ function trend(){
  const key=({prompt:'prompt_tps',output:'generation_tps'})[k]||k
  const basis=ratio?'区间命中或接收占比 · %':length?'平均接收长度 · tokens':peak?'各 DP 最大值':mean?'按传输次数加权平均':k.startsWith('num_')?'采样时刻请求数':'采样区间平均速率'
  $('basis').textContent=(both?'P 与 D 分别汇总':names[side])+' · '+(!both&&scope==='ranks'&&(peak||mean||ratio||length)?'各 DP 独立读数':basis)
- $('hint').textContent=({local_hit_ratio:'本地 Prefix Cache 命中 token 数 ÷ 查询 token 数，不含外部 KV 命中。',spec_acceptance_ratio:'接收的草稿 token 数 ÷ 提出的草稿 token 数。未上报或没有草稿时留空。',spec_acceptance_length:'每轮平均接收长度 = 1 + 接收的草稿 token 数 ÷ 草稿轮数，包含奖励 token。',computed_tps:'每秒由本端计算的输入 token 数。缺少分来源计数时，用输入量减去缓存命中量估算。',num_requests_running:'Running 为正在执行的请求数。',num_requests_waiting:'Waiting 为正在排队的请求数。',kv_cache_usage_perc:'KV 使用率按百分比显示。',mean_transfer_ms:'没有传输事件的区间不计算平均耗时。'})[k]||'服务端计数器按实际采样间隔折算。'
+ $('hint').textContent=({local_hit_ratio:'本地 Prefix Cache 命中 token 数 ÷ 本地查询 token 数。',external_hit_ratio:'外部 Prefix Cache 命中 token 数 ÷ 外部查询 token 数。无查询时留空，两层命中率不能相加。',spec_acceptance_ratio:'接收的草稿 token 数 ÷ 提出的草稿 token 数。未上报或没有草稿时留空。',spec_acceptance_length:'每轮平均接收长度 = 1 + 接收的草稿 token 数 ÷ 草稿轮数，包含奖励 token。',computed_tps:'每秒由本端计算的输入 token 数。缺少分来源计数时，用输入量减去缓存命中量估算。',num_requests_running:'Running 为正在执行的请求数。',num_requests_waiting:'Waiting 为正在排队的请求数。',kv_cache_usage_perc:'KV 使用率按百分比显示。',mean_transfer_ms:'没有传输事件的区间不计算平均耗时。'})[k]||'服务端计数器按实际采样间隔折算。'
  $('hint').textContent+=' 服务端时间轴 '+duration.toFixed(1)+' s'+(ctx.clientSeconds?'，客户端压测 '+ctx.clientSeconds.toFixed(1)+' s。':'。')
  const reading=v=>ratio&&Number.isFinite(v)?v*100:v
  const w=+serverWindow.value

@@ -28,6 +28,17 @@ class AutoReport(unittest.TestCase):
         self.record['config']['model_id']='../'+'模型'*120
         self.assertLess(len(auto_report.filename(self.record).encode()),256)
 
+    def test_republish_preserves_run_id(self):
+        suffix = "0123456789ab4def89abcdef01234567"
+        for rid in ("20261219-031305_aff0e2ac", "capture-abcdef123456",
+                    "20261219-031305_"+suffix, "capture-"+suffix):
+            self.record["id"] = rid
+            recorder.save(self.record)
+            for _ in range(2):
+                path = auto_report.publish(self.record)
+                self.assertIn(f'<meta name="benchvision-run-id" content="{rid}">', path.read_text())
+                self.assertTrue(path.name.endswith(rid.split("_")[-1].removeprefix("capture-")+".html"))
+
     def test_without_timeseries(self):
         recorder.save(self.record)
         path=auto_report.publish(self.record)

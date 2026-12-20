@@ -87,7 +87,7 @@ def run_id() -> str:
     global _run_id
     if _run_id is None:
         ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-        _run_id = f"{ts}_{uuid.uuid4().hex[:8]}"
+        _run_id = f"{ts}_{uuid.uuid4().hex}"
     return _run_id
 
 
