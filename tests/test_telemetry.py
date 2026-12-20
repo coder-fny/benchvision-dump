@@ -243,3 +243,39 @@ class SpeculativeRates(unittest.TestCase):
         restore_ratios(rows)
         self.assertEqual(rows[1]['rates']['spec_acceptance_ratio'],.6)
         self.assertEqual(rows[1]['engine_rates']['0']['spec_acceptance_length'],4)
+
+
+class OfflineIntervalTests(unittest.TestCase):
+    def test_validated_cross_period_rates(self):
+        from benchvision_dump.pd_report import restore_intervals
+        for identity in (None, 'stable'):
+            series = Series()
+            rows = []
+            for n, t in [(1, 0), (7, 2.5)]:
+                if rows:
+                    series.mark_gap()
+                lines = metrics(n) + metrics(n, 1)
+                rows.append(dict(series.update(lines, t, identity), samples=lines,
+                                 timestamp_unix=t, target_id='D'))
+            self.assertNotIn('rates', rows[1])
+            restore_intervals(rows)
+            self.assertEqual(rows[1]['rates']['qps'], 4.8)
+            self.assertEqual(rows[1]['rates']['generation_tps'], 9.6)
+            self.assertEqual(rows[1]['rates']['local_hit_ratio'], .9)
+            self.assertEqual(rows[1]['engine_rates']['1']['qps'], 2.4)
+            self.assertNotIn('num_requests_running', rows[1]['rates'])
+
+    def test_reject_invalid_bridge(self):
+        from benchvision_dump.pd_report import restore_intervals
+        series = Series()
+        first = dict(series.update(metrics(2), 0, 'x'), target_id='D',
+                     timestamp_unix=0, samples=metrics(2))
+        series.mark_gap()
+        last = dict(series.update(metrics(4), 2, 'x'), target_id='D',
+                    timestamp_unix=2, samples=metrics(4))
+        for change in [dict(identity='y'), dict(samples=metrics(1)), dict(delta={}),
+                       dict(discontinuity='reset'), dict(samples=metrics(4, 1)),
+                       dict(interval_s=0), dict(samples=[])]:
+            row = dict(last, **change)
+            restore_intervals([first, row])
+            self.assertNotIn('rates', row)

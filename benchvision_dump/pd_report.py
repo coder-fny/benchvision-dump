@@ -36,6 +36,7 @@ def read_export(filename):
         with z.open("runs/"+ref) as f, gzip.GzipFile(fileobj=f) as stream:
             samples = [json.loads(line) for line in stream]
     restore_ratios(samples)
+    restore_intervals(samples)
     return data, samples
 
 
@@ -60,6 +61,36 @@ def restore_environments(data, archive):
             env.pop(key, None)
         node["env_snapshot"] = {k: envpolicy.mask_value(k, v) for k, v in env.items()
                                 if isinstance(v, str) and not k.startswith("BMV_OBS_")}
+
+
+def restore_intervals(samples):
+    """Replay only validated gap endpoints, offline. Keep real elapsed time."""
+    from .capture.metric_values import Series, rates
+    previous = {}
+    for sample in samples:
+        key = sample.get("target_id")
+        if not key or sample.get("kind", "vllm") != "vllm" or sample.get("error"):
+            continue
+        before = previous.get(key)
+        previous[key] = sample
+        dt = sample.get("interval_s")
+        if (not before or not sample.get("gap_s") or sample.get("discontinuity")
+                or sample.get("continuity") not in ("identified_gap", "estimated_gap")
+                or not dt or not math.isfinite(dt) or dt <= 0
+                or not before.get("samples") or not sample.get("samples")
+                or sample["timestamp_unix"] <= before["timestamp_unix"]):
+            continue
+        # Reuse the sampler's per-engine reset and completeness checks. Replay
+        # without mark_gap only after the original sampler accepted the delta.
+        replay = Series()
+        first = replay.update(before["samples"], 0, before.get("identity"))
+        last = replay.update(sample["samples"], dt, sample.get("identity"))
+        if (not first["complete"] or not last["complete"] or not last.get("delta")
+                or last["delta"] != sample.get("delta")):
+            continue
+        sample["rates"] = rates(last["delta"], dt)
+        sample["engine_rates"] = last["engine_rates"]
+        sample["interval_average"] = True
 
 
 def restore_ratios(samples):
@@ -663,6 +694,10 @@ def render(args):
                            **{k: values.get(k) for k in ("num_requests_running", "num_requests_waiting")}}
                     for rank, values in s.get("engines",{}).items()
                 }
+                if s.get("interval_s"):
+                    point["elapsed"] = s["interval_s"]
+                if s.get("interval_average"):
+                    point["bridge"] = "估算" if s["continuity"] == "estimated_gap" else "区间"
                 point["target"]=target
                 points[role].append(point)
     if not any(balance.values()) and not data.get("recovered"):
@@ -835,7 +870,7 @@ def render(args):
                          sum(s.get("complete")==False for s in g),sum(len(s.get("events",[])) for s in g)])
     h+=table(["来源","尝试","成功率","错误","超时","跳过","最长有效采样间隔 s","不完整","事件"],coverage)
     if any(row[4] or row[5] for row in coverage):
-        h+='<p>采样告警 · 成功率按实际尝试计算，跳过的周期不计入分母。跨缺口的累计增量不用于填补逐秒曲线。</p>'
+        h+='<p>采样告警 · 成功率按实际尝试计算，跳过的周期不计入分母。可核对的跨周期计数按实际间隔计算，未补造逐秒数据。</p>'
     if info.get("timeout_s"):
         h+=f'<small>HTTP 超时 {fmt(info["timeout_s"])} 秒</small>'
     usage=info.get("collector",{})
@@ -987,31 +1022,124 @@ function hideTip(){
 window.addEventListener('scroll',()=>{if(!activeGuide?.parentElement?.matches(':hover'))hideTip()},true)
 window.addEventListener('resize',hideTip)
 document.addEventListener('keydown',e=>{if(e.key==='Escape')hideTip()})
-function addGuide(id,groups,x,y,width,labels,duration){
+const timeViews=new Map(),historyRanges=[]
+let timeRange=null
+const fullTime=Math.max(payload[2],ctx.timed?ctx.clientSeconds:0)
+const zoomStyle=document.createElement('style')
+zoomStyle.textContent=`
+.timeTools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:10px 0 5px;font-size:12px;color:#53707b}
+.timeTools b{font-variant-numeric:tabular-nums;color:#006e61;background:#e6f5f1;padding:5px 9px;border-radius:6px}
+.timeTools small{flex:1;font-size:12px;min-width:120px}
+.timeTools button{font:inherit;background:white;color:#145b56;border:1px solid #d2e2e4;border-radius:6px;padding:5px 10px;cursor:pointer}
+.timeTools button:hover{background:#edf8f5}.timeTools button:disabled{opacity:.4;cursor:default}
+.timeBrush{position:fixed;z-index:9998;pointer-events:none;background:#008a7324;border-inline:1px solid #008a73}
+`
+document.head.append(zoomStyle)
+function setTimeRange(next,record=true){
+ hideTip()
+ if(record&&timeRange)historyRanges.push(timeRange)
+ timeRange=next
+ for(const [id,view] of timeViews){
+  if(id==='scatter'||$(id).querySelector('svg'))view.redraw()
+  updateTimeTools(view.bar)
+ }
+}
+function resetTime(){historyRanges.length=0;setTimeRange(null,false)}
+function zoomTime(factor,center){
+ const [a,b]=timeRange||[0,fullTime],span=Math.max(.01,(b-a)*factor)
+ if(span>=fullTime)return resetTime()
+ center??=(a+b)/2
+ const left=Math.max(0,Math.min(fullTime-span,center-(center-a)*span/(b-a)))
+ setTimeRange([left,left+span])
+}
+function updateTimeTools(bar){
+ bar.firstChild.textContent=timeRange?timeRange.map(v=>v.toFixed(3)).join(' – ')+' s':'全程'
+ for(const b of bar.querySelectorAll('button'))b.disabled=!timeRange&&b.textContent!=='放大'
+}
+function registerTime(id,redraw){
+ let bar=timeViews.get(id)?.bar
+ if(!bar){
+  bar=document.createElement('div');bar.className='timeTools'
+  bar.innerHTML='<b></b><small>横向拖选联动放大 · 双击复位 · 各端按相对秒对齐</small>'
+  for(const [label,action] of [['放大',()=>zoomTime(.5)],['缩小',()=>zoomTime(2)],['上一步',()=>setTimeRange(historyRanges.pop()||null,false)],['全程',resetTime]]){
+   const b=document.createElement('button');b.textContent=label;b.onclick=action;bar.append(b)
+  }
+  $(id).before(bar)
+ }
+ timeViews.set(id,{bar,redraw})
+ updateTimeTools(bar)
+}
+function bindTime(el,a,b,left,right,top,bottom,hover){
+ let drag=null
+ el.style.touchAction='pan-y';el.style.userSelect='none';el.style.cursor='crosshair'
+ const x=e=>Math.max(left,Math.min(right,(e.clientX-el.getBoundingClientRect().left)/el.getBoundingClientRect().width))
+ const time=f=>a+(b-a)*(f-left)/(right-left)
+ function show(e,text){
+  tip.textContent=text;tip.hidden=false
+  tip.style.left=Math.max(4,Math.min(innerWidth-tip.offsetWidth-8,e.clientX+12))+'px'
+  tip.style.top=Math.max(4,Math.min(innerHeight-tip.offsetHeight-8,e.clientY+14))+'px'
+ }
+ function clear(){drag?.box.remove();drag=null;hideTip()}
+ el.onpointerdown=e=>{
+  if(e.button!==0||!e.isPrimary||x(e)<=left||x(e)>=right)return
+  hideTip()
+  const box=document.createElement('div');box.className='timeBrush'
+  drag={x:x(e),box};el.setPointerCapture(e.pointerId)
+ }
+ el.onpointermove=e=>{
+  if(!drag){
+   if(hover)return hover(e)
+   if(x(e)>left&&x(e)<right)show(e,'横轴时间 '+time(x(e)).toFixed(3)+' s')
+   else hideTip()
+   return
+  }
+  const r=el.getBoundingClientRect(),lo=Math.min(drag.x,x(e)),hi=Math.max(drag.x,x(e))
+  if(!drag.box.isConnected)document.body.append(drag.box)
+  Object.assign(drag.box.style,{left:r.left+lo*r.width+'px',top:r.top+top*r.height+'px',width:(hi-lo)*r.width+'px',height:(bottom-top)*r.height+'px'})
+  show(e,time(lo).toFixed(3)+' – '+time(hi).toFixed(3)+' s  ·  Δ '+(time(hi)-time(lo)).toFixed(3)+' s')
+ }
+ el.onpointerup=e=>{
+  if(!drag)return
+  const lo=Math.min(drag.x,x(e)),hi=Math.max(drag.x,x(e))
+  clear()
+  if((hi-lo)*el.getBoundingClientRect().width<5||time(hi)-time(lo)<.01)return
+  if(el.tagName==='CANVAS'){
+   const stop=e=>e.stopImmediatePropagation()
+   el.addEventListener('click',stop,{capture:true,once:true})
+   setTimeout(()=>el.removeEventListener('click',stop,true),0)
+  }
+  setTimeRange([time(lo),time(hi)])
+ }
+ el.onpointercancel=el.onlostpointercapture=clear
+ el.onpointerleave=()=>{if(!drag)hideTip()}
+ el.ondblclick=resetTime
+}
+function addGuide(id,groups,x,y,width,labels,lo,hi){
  const svg=$(id).querySelector('svg'),ns=svg.namespaceURI
  const guide=document.createElementNS(ns,'g')
  guide.style.pointerEvents='none'
  svg.append(guide)
  svg.style.cursor='crosshair'
- const visible=groups.map(g=>g.filter(([t])=>t>=0&&t<=duration))
+ const visible=groups.map(g=>g.filter(([t])=>t>=lo&&t<=hi))
  function move(e){
   const loc=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())
   if(loc.x<68||loc.x>width-34||loc.y<10||loc.y>201){hideTip();return}
-  const time=(loc.x-75)*duration/(width-116)
+  const time=lo+Math.max(0,Math.min(1,(loc.x-75)/(width-116)))*(hi-lo)
   const nearest=visible.map(g=>g.find(p=>p.length===5&&p[3]<time&&time<p[4])||g.reduce((a,b)=>!a||Math.abs(b[0]-time)<Math.abs(a[0]-time)?b:a,null))
-  const anchor=nearest.find(Boolean)
-  if(!anchor){hideTip();return}
+  const anchor=[time]
   hideTip()
   activeGuide=guide
   function mark(tag,attrs){
    const el=document.createElementNS(ns,tag)
    for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v)
-   guide.append(el)
+   guide.append(el);return el
   }
   mark('line',{x1:x(anchor[0]),x2:x(anchor[0]),y1:16,y2:192,stroke:'#597983','stroke-dasharray':'4 3'})
   const name=k=>$(k).selectedOptions[0]?.textContent||''
   const title=id==='epPlot'?name('epMetric'):id==='chart'?name('series').split(' ·')[0]:id==='hwplot'?name('card')+' · '+name('hw'):$('rawTitle').textContent+' · '+$('rawInfo').textContent
-  const lines=[title]
+  mark('rect',{x:x(time)-39,y:193,width:78,height:19,rx:4,fill:'#103d42'})
+  mark('text',{x:x(time),y:207,'text-anchor':'middle',style:'fill:white;font-size:11px'}).textContent=time.toFixed(3)+' s'
+  const lines=[title+' · 横轴 '+time.toFixed(3)+' s']
   nearest.forEach((point,j)=>{
    const role=labels?.[j]?labels[j]+'　':''
    if(!point){lines.push(role+'无采样');return}
@@ -1027,44 +1155,49 @@ function addGuide(id,groups,x,y,width,labels,duration){
   tip.style.left=Math.max(6,e.clientX+w+22>innerWidth?e.clientX-w-14:e.clientX+14)+'px'
   tip.style.top=Math.max(6,Math.min(innerHeight-h-8,e.clientY-h-12))+'px'
  }
- svg.onpointermove=svg.onpointerdown=move
- svg.onpointerleave=svg.onpointercancel=hideTip
+ bindTime(svg,lo,hi,75/width,1-41/width,22/225,192/225,move)
 }
 function plot(id,groups,labels,colors=['#008a73','#617698'],compare=false){
  hideTip()
  const duration=id==='chart'&&side==='client'?ctx.clientSeconds:payload[2]
- const flat=groups.flat().filter(p=>p[0]>=0&&p[0]<=duration&&Number.isFinite(p[1]))
- if(!flat.length){$(id).textContent='暂无有效采样';return}
+ const [lo,hi]=timeRange||[0,duration||1]
+ const flat=groups.flat().filter(p=>p[0]>=lo&&p[0]<=hi&&Number.isFinite(p[1]))
+ if(!flat.length&&!timeRange){$(id).textContent='暂无有效采样';return}
+ registerTime(id,()=>plot(id,groups,labels,colors,compare))
  const width=id==="chart"||id==="epPlot"||id==="rawplot"?Math.max(300,$(id).clientWidth):1030
  const min=id==='rawplot'?flat.reduce((m,p)=>Math.min(m,p[1]),0):0
  let max=id==='epPlot'&&$('epMetric').value==='1'?100:id==='chart'&&$('series').value.endsWith('_ratio')?100:flat.reduce((m,p)=>Math.max(m,p[1]),0)
  if(max===min)max++
- const x=t=>75+(width-116)*t/(duration||1),y=v=>192-170*(v-min)/(max-min)
+ const x=t=>75+(width-116)*(t-lo)/(hi-lo),y=v=>192-170*(v-min)/(max-min)
  const tick=v=>id==='rawplot'&&(Math.abs(v)>=1e6||Math.abs(v)>0&&Math.abs(v)<.01)?v.toExponential(1):Number(v.toFixed(2))
  let s='<svg viewBox="0 0 '+width+' 225">'
- for(let i=0;i<=4;i++){let v=min+(max-min)*i/4,t=i*duration/4;s+='<path stroke="#dfe8e8" d="M75 '+y(v)+'H'+(width-41)+'"/><text text-anchor="end" x="67" y="'+(y(v)+4)+'">'+tick(v)+'</text><text text-anchor="middle" x="'+x(t)+'" y="217">'+t.toFixed(1)+' s</text>'}
+ for(let i=0;i<=4;i++){let v=min+(max-min)*i/4,t=lo+i*(hi-lo)/4;s+='<path stroke="#dfe8e8" d="M75 '+y(v)+'H'+(width-41)+'"/><text text-anchor="end" x="67" y="'+(y(v)+4)+'">'+tick(v)+'</text><text text-anchor="middle" x="'+x(t)+'" y="217">'+t.toFixed(hi-lo<1?3:hi-lo<10?2:1)+' s</text>'}
  const bands=new Set()
  for(const g of groups)for(const p of g){
-  if(p.length!==5||p[1]!==null||bands.has(p[2]))continue
+  if(p.length!==5||p[1]!==null||p[4]<=lo||p[3]>=hi||bands.has(p[2]))continue
   bands.add(p[2])
-  s+='<rect class="gap" x="'+x(p[3])+'" y="22" width="'+(x(p[4])-x(p[3]))+'" height="170" fill="#e59b36" opacity=".11"/>'
+  s+='<rect class="gap" x="'+x(Math.max(lo,p[3]))+'" y="22" width="'+(x(Math.min(hi,p[4]))-x(Math.max(lo,p[3])))+'" height="170" fill="#e59b36" opacity=".11"/>'
  }
  groups.forEach((g,j)=>{
   let path='',command='M'
-  for(const [t,v] of g){
-   if(!Number.isFinite(v)||t<0||t>duration){command='M';continue}
+  for(const [i,[t,v]] of g.entries()){
+   if(!Number.isFinite(v)||t<lo||t>hi){command='M';continue}
+   if(command==='M'&&(!Number.isFinite(g[i+1]?.[1])||g[i+1][0]>hi)){
+    path+='M'+(x(t)-1.5)+' '+y(v)+'h3';continue
+   }
    if(id==='epPlot'&&g.length===1){path='M'+(x(t)-4)+' '+y(v)+'h8';continue}
    path+=command+x(t)+' '+y(v);command='L'
   }
   if(path)s+='<path class="trace" fill="none" stroke="'+colors[j%colors.length]+'" stroke-width="2" stroke-linejoin="round" '+(compare&&j===1?'stroke-dasharray="6 4"':'')+' d="'+path+'"/>'
  })
+ if(!flat.length)s+='<text x="50%" y="105" text-anchor="middle">所选时段无有效采样</text>'
  $(id).innerHTML=s+'</svg>'
- addGuide(id,groups,x,y,width,labels,duration)
+ addGuide(id,groups,x,y,width,labels,lo,hi)
 }
 """
 JS += report_storage.JS + PLOT_JS + r"""
 const palette=['#008a73','#526da1','#ce7819','#9f5598','#348fb2','#b84349','#70832e','#6044bb']
-const metrics={prompt:'输入 TPS',computed_tps:'未命中 TPS',output:'输出 TPS',qps:'完成 QPS',num_requests_running:'Running',num_requests_waiting:'Waiting',
+const metrics={prompt:'输入 TPS',computed_tps:'未命中 TPS',output:'输出 TPS',qps:'完成 QPS',num_requests_running:'Running',num_requests_waiting:'Waiting',inflight:'在途并发数',
  kv_cache_usage_perc:'KV 使用率 %',transfer_bytes_per_s:'KV 传输 B/s',mean_transfer_ms:'平均传输 ms',
  local_hit_ratio:'本地前缀命中率',external_hit_ratio:'外部前缀命中率',spec_acceptance_ratio:'投机接收率',spec_acceptance_length:'投机接收长度'}
 const clientKeys=['prompt','output','qps']
@@ -1124,24 +1257,29 @@ function markGaps(line,period){
  const result=[]
  let previous
  for(const point of line){
-  if(previous&&point[0]-previous[0]>1.5*period){
+  if(previous&&point.length!==5&&point[0]-previous[0]>1.5*period){
    result.push([(previous[0]+point[0])/2,null,'采样缺口 '+previous[0].toFixed(1)+'–'+point[0].toFixed(1)+' s',previous[0],point[0]])
   }
   result.push(point);previous=point
  }
  return result
 }
-function serverLine(data,value,w,rate){
- if(!w)return markGaps(data.map(p=>[p.t,value(p)]),step)
+function serverLine(data,value,w,rate,interval){
+ if(!w)return markGaps(data.map((p,i)=>{
+  const v=value(p)
+  if(!interval||!p.bridge||!i||!Number.isFinite(v))return [p.t,v]
+  const start=data[i-1].t
+  return [p.t,v,start.toFixed(1)+'–'+p.t.toFixed(1)+' s · '+p.bridge+(rate?'均速':'统计')+' ('+p.elapsed.toFixed(2)+' s)',start,p.t]
+ }),step)
  // Each rate represents the interval ending at its timestamp. Assign the
  // whole observation to one bin, tolerating small sampling clock jitter.
  const bins=Array.from({length:Math.ceil(duration/w)},()=>[0,0])
  for(let i=0;i<data.length;i++){
   const p=data[i],v=value(p)
   if(!Number.isFinite(v)||p.t<0||p.t>duration)continue
-  const weight=rate&&i?p.t-data[i-1].t:1
+  const weight=rate&&i?(p.elapsed||p.t-data[i-1].t):1
   if(weight<=0)continue
-  const t=rate&&i?p.t-weight/2:p.t
+  const t=rate&&i?(p.t+data[i-1].t)/2:p.t
   const index=Math.max(0,Math.min(bins.length-1,Math.ceil((t-Math.min(step*.01,.05))/w)-1))
   bins[index][0]+=v*weight
   bins[index][1]+=weight
@@ -1151,10 +1289,57 @@ function serverLine(data,value,w,rate){
   return [(start+end)/2,n?sum/n:null,Number(start.toFixed(3))+'–'+Number(end.toFixed(3))+' s']
  })
 }
+// Group only near-simultaneous readings. No carry-forward across missed polls.
+function concurrencySeries(groups,period){
+ const sources=new Map(),samples=[]
+ for(const role of ['P','D']){
+  for(const p of groups[role]){
+   const id=role+'/'+p.target
+   sources.set(id,role)
+   samples.push({id,p})
+  }
+ }
+ samples.sort((a,b)=>a.p.t-b.p.t)
+ const result=[]
+ for(let i=0;i<samples.length;){
+  const t=samples[i].p.t,seen=new Map()
+  while(i<samples.length&&samples[i].p.t-t<=period/2&&!seen.has(samples[i].id)){
+   const {id,p}=samples[i++]
+   const r=p.num_requests_running,w=p.num_requests_waiting
+   seen.set(id,Number.isFinite(r)&&Number.isFinite(w)?r+w:null)
+  }
+  const row={t,P:0,D:0}
+  for(const [id,role] of sources){
+   const v=seen.get(id)
+   if(!Number.isFinite(v))row[role]=null
+   else if(row[role]!==null)row[role]+=v
+  }
+  row.total=row.P===null||row.D===null?null:row.P+row.D
+  result.push(row)
+ }
+ return result
+}
+let concurrency
+function drawConcurrency(){
+ concurrency??=concurrencySeries(points,step)
+ const w=+serverWindow.value
+ const keys=['total','P','D'],labels=['P+D 总并发','P 总并发','D 总并发']
+ const colors=['#173e50','#008a73','#ce7819']
+ const lines=keys.map(key=>serverLine(concurrency,p=>p[key],w,false,false))
+ $('basis').textContent='在途并发数 · 各节点 Running + Waiting'
+ $('hint').textContent='同一采样周期内按节点求和，时间偏差最多半个周期。缺少节点时该端与合计留空。'+(w?' 各线分别对窗口内有效读数取平均。':'')+' 交接中的请求可能在两端同时计数。'
+ labels.forEach((label,i)=>{
+  const tag=document.createElement('span')
+  tag.textContent='━  '+label
+  tag.style.color=colors[i]
+  $('rankLegend').append(tag)
+ })
+ plot('chart',lines,labels,colors)
+}
 function trend(){
  if(!sides.length)return
  const client=side==='client'
- const enabled=k=>client?clientKeys.includes(k)&&(k==='qps'||rows.every(r=>Number.isFinite(r[k]))):
+ const enabled=k=>k==='inflight'?side==='both'&&['P','D'].every(r=>points[r].some(p=>Number.isFinite(p.num_requests_running)&&Number.isFinite(p.num_requests_waiting))):client?clientKeys.includes(k)&&(k==='qps'||rows.every(r=>Number.isFinite(r[k]))):
   (side==='both'?available:[side]).some(r=>hasData(r,keyFor(k)))
  const first=Object.keys(metrics).find(enabled)
  if(!enabled($('series').value))$('series').value=first||'prompt'
@@ -1172,6 +1357,7 @@ function trend(){
   b.hidden=!enabled(b.dataset.key)
   pressed(b,b.dataset.key===k)
  }
+ if(k==='inflight')return drawConcurrency()
  if(client){
   $('basis').textContent='按请求完成时间统计'
   $('hint').textContent='悬停查看窗口读数，末窗按实际时长折算。'
@@ -1188,7 +1374,10 @@ function trend(){
  const reading=v=>ratio&&Number.isFinite(v)?v*100:v
  const w=+serverWindow.value
  const rate=key.endsWith('_tps')||key==='qps'||key==='transfer_bytes_per_s'
- const lineFor=(data,get)=>serverLine(data,p=>reading(get(p)),w,rate)
+ const interval=rate||ratio||length||mean
+ const lineFor=(data,get)=>serverLine(data,p=>reading(get(p)),w,rate,interval)
+ if(interval&&(both?available:[side]).some(r=>points[r].some(p=>p.bridge)))
+  $('hint').textContent+=' 跨周期按两次实测计数差计算，悬停可查看原始区间。估算表示采样身份或精确时长未核实。'
  if(w){
   $('basis').textContent=(both?'P 与 D 分别汇总':names[side])+' · '+w+' 秒窗口 · '+(rate?'按采样时长加权':'有效采样点均值')
   $('hint').textContent+=(rate?' 速率按采样区间中点归窗。':' 每个窗口对有效读数取算术平均。')+' 原始采样间隔约 '+step+' 秒。'
@@ -1233,7 +1422,7 @@ function trend(){
    labels.push(side+' · DP '+rank);colors.push(color)
   })
  }
- if(lines.some(line=>line.some(p=>p.length===5)))$('hint').textContent+=' 浅橙色表示至少一条曲线有采样缺口，未插值。'
+ if(lines.some(line=>line.some(p=>p.length===5&&p[1]===null)))$('hint').textContent+=' 浅橙色表示至少一条曲线有采样缺口，未插值。'
  plot('chart',lines,labels,colors,both)
 }
 menu('series',metrics,trend)
@@ -1348,16 +1537,21 @@ function scatter(){let k=$('field').value
  const extent=timed?ctx.clientSeconds:Math.max(1,...rows.map(r=>r.index))
  let w=cvs.width=cvs.clientWidth,h=cvs.height=270,c=cvs.getContext('2d'),max=Math.max(...data.map(r=>r[k]))||1
  const threshold=data.map(r=>r[k]).sort((a,b)=>a-b)[Math.ceil(data.length*.95)-1]
- let x=t=>50+(w-76)*t/extent,y=v=>230-210*v/max
+ const [lo,hi]=timed&&timeRange?timeRange:[0,extent]
+ if(timed){
+  registerTime('scatter',scatter)
+  bindTime(cvs,lo,hi,50/w,1-26/w,20/h,230/h)
+ }
+ let x=t=>50+(w-76)*(t-lo)/(hi-lo),y=v=>230-210*v/max
  c.font='12px -apple-system,sans-serif';c.fillStyle='#617781';c.textAlign='right'
  for(let j=0;j<=5;j++){let v=max*j/5;c.fillStyle='#617781';c.fillText(Number(v.toFixed(2)),44,y(v)+4);c.fillStyle='#e2eaeb';c.fillRect(50,y(v),w-76,1)}
  c.fillStyle='#617781';c.textAlign='center'
- let steps=w<600?4:8;for(let j=0;j<=steps;j++)c.fillText((extent*j/steps).toFixed(timed?1:0),x(extent*j/steps),247)
+ let steps=w<600?4:8;for(let j=0;j<=steps;j++){const t=lo+(hi-lo)*j/steps;c.fillText(t.toFixed(timed?(hi-lo<10?3:1):0),x(t),247)}
  c.fillText(timed?'完成时间 (s)':'请求序号',w/2,267)
- dots=data.map(r=>({x:x(timed?r.end:r.index),y:y(r[k]),r}))
+ dots=data.filter(r=>!timed||(r.end>=lo&&r.end<=hi)).map(r=>({x:x(timed?r.end:r.index),y:y(r[k]),r}))
  for(let p of dots){c.fillStyle=p.r[k]>threshold?'#d18428aa':'#008a7360';c.beginPath();c.arc(p.x,p.y,1.65,0,7);c.fill()}
  c.strokeStyle='#617698';c.setLineDash([5,4]);c.beginPath();c.moveTo(50,y(threshold));c.lineTo(w-26,y(threshold));c.stroke();c.setLineDash([])
- if(picked&&Number.isFinite(picked[k])){c.strokeStyle='#103d42';c.beginPath();c.arc(x(timed?picked.end:picked.index),y(picked[k]),7,0,7);c.stroke()}
+ if(picked&&(!timed||(picked.end>=lo&&picked.end<=hi))&&Number.isFinite(picked[k])){c.strokeStyle='#103d42';c.beginPath();c.arc(x(timed?picked.end:picked.index),y(picked[k]),7,0,7);c.stroke()}
  $('p95').textContent='P95 · '+Number(threshold.toFixed(4))}
 menu('field',Object.fromEntries(Object.entries({ttft_s:'TTFT 秒',p_s:'P 返回 秒',tpot_ms:'TPOT 毫秒',e2e_s:'端到端 秒',prompt:'输入长度',output:'输出长度',queue_s:'排队秒'}).filter(([k])=>rows.some(r=>Number.isFinite(r[k])))),scatter)
 cvs.onclick=e=>{let dist=100;for(let p of dots){let d=(p.x-e.offsetX)**2+(p.y-e.offsetY)**2;if(d<dist){dist=d;picked=p.r}}
