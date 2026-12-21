@@ -139,16 +139,24 @@ class Sampler:
         self.stream = gzip.GzipFile(filename="", fileobj=self.file, mode="wb", compresslevel=1)
         self.opener = urllib.request.build_opener(_NoRedirect)
         self.ep = {}
+        self.use_snapshots = False
+        self.sessions = {}
+        self.modes = {}
+        self.finalized = False
         self.until = time.monotonic() + duration
         self.missed = dict.fromkeys(self.sources, 0)
         self.host = socket.gethostname()
 
-    def enable_eplb(self):
+    def enable_eplb(self, *, kv_logs=True):
         from .eplb import Cursor
         explicit = {t["role"] for t in self.sources.values() if t["kind"] == "log"}
         for key, target in self.sources.items():
             if target["kind"] == "vllm" and target["role"] not in explicit:
-                self.ep[key] = Cursor(target["url"], self.opener, self.timeout)
+                decode = kv_logs and target["role"] == "D"
+                if decode and target.get("pid"):
+                    target["kv_pid"] = int(target["pid"])
+                self.ep[key] = Cursor(target["url"], self.opener, self.timeout,
+                                      decode=decode and not target.get("kv_pid"))
                 self.events[key] = {}
 
     def start(self):
@@ -176,7 +184,7 @@ class Sampler:
             identity = None
         return raw, stamp, identity
 
-    def _sample(self, key, final=False):
+    def _sample(self, key, final=False, frame=None):
         if key not in self.sources:
             key = next(k for k, t in self.sources.items() if t.get("url") == key)
         target = self.sources[key]
@@ -193,7 +201,15 @@ class Sampler:
                     target["tail"] = metric_events.LogTail(target["path"])
                 row.update(target["tail"].read())
             else:
-                raw, stamp, identity = self._http(target)
+                began = time.monotonic()
+                if frame is None:
+                    raw, stamp, identity = self._http(target)
+                    row["fetch_ms"] = round((stamp - began) * 1000, 3)
+                else:
+                    raw, stamp, cost = frame
+                    identity = target.get("snapshot_identity")
+                    row.update(timestamp_unix=stamp + self.sessions[key].wall,
+                               snapshot_ms=round(cost * 1000, 3))
                 row["samples"] = raw
                 if target.get("check_meta") and row["role"] == "unknown" and identity:
                     row["role"] = target["role"] = identity.get("role", "unknown")
@@ -204,9 +220,27 @@ class Sampler:
                 row["http_status"] = exc.code
             if key in self.series:
                 self.series[key].mark_gap()
+        if "fetch_ms" in row:
+            row["parse_ms"] = round((time.monotonic() - stamp) * 1000, 3)
+        row.update(target.pop("initial_events", {}))
+        if final and "final_events" in target:
+            row.update(target.pop("final_events"))
+        else:
+            self._events(key, row, final)
+        self._write(key, row)
+
+    def _events(self, key, row, final):
+        target = self.sources[key]
         if key in self.ep and (final or not target.get("ep_started")):
             target["ep_started"] = True
-            row.update(self.ep[key].read(final))
+            cursor = self.ep[key]
+            row.update(cursor.read(final))
+            if target.get("kv_pid"):
+                self._local_reads(target, row, final)
+            elif final and cursor.decode:
+                row.setdefault("kv_log_status", "未取得日志，检查服务端插件版本与会话")
+
+    def _write(self, key, row):
         with self.lock:
             if self.stream.closed:
                 return
@@ -224,27 +258,114 @@ class Sampler:
             else:
                 self.samples += 1
 
+    @staticmethod
+    def _local_reads(target, row, final):
+        from . import kvlog
+        try:
+            paths = kvlog.sources(target["kv_pid"])
+            if not final:
+                target["kv_mark"] = kvlog.snapshot(paths).get("cursor")
+            elif target.get("kv_mark"):
+                result = kvlog.decode(kvlog.snapshot(paths, target["kv_mark"]))
+                row["kv_log_status"] = result["kv_log_status"]
+                row.setdefault("events", []).extend(result.get("events", []))
+            else:
+                row["kv_log_status"] = "未发现可读文件日志"
+        except Exception:
+            row["kv_log_status"] = "日志不可用"
+
+    def _begin(self, key):
+        target = self.sources[key]
+        if (not self.use_snapshots or target["kind"] != "vllm"
+                or target.get("check_meta")):
+            return False
+        from .snapshots import Client
+        client = Client(target["url"], self.opener, self.timeout)
+        try:
+            if target.get("pid"):
+                target["snapshot_identity"] = _identity(target, [])
+            client.start(self.duration)
+        except Exception:
+            self.modes[key] = "http"
+            return False
+        self.sessions[key] = client
+        self.modes[key] = "server"
+        # Preserve the existing log and EPLB start cursors.
+        target["initial_events"] = {}
+        self._events(key, target["initial_events"], False)
+        return True
+
+    def _drain(self, key):
+        if key not in self.sessions:
+            self._sample(key, True)
+            return
+        client = self.sessions[key]
+        previous = None
+        lost = 0
+        target = self.sources[key]
+        try:
+            if target.get("pid") and _identity(target, []) != target["snapshot_identity"]:
+                raise ValueError("pid_changed")
+            for raw, stamp, cost, final in client.frames():
+                if "final_events" not in target:
+                    target["final_events"] = {}
+                    self._events(key, target["final_events"], True)
+                if client.lost > lost:
+                    self.modes[key] = "incomplete"
+                    self.missed[key] += client.lost - lost
+                    self.series[key].mark_gap()
+                    lost = client.lost
+                    previous = None
+                if previous is not None and stamp - previous > 1.5:
+                    self.missed[key] += round(stamp - previous) - 1
+                    self.series[key].mark_gap()
+                previous = stamp
+                self._sample(key, final, (raw, stamp, cost))
+        except Exception:
+            self.series[key].mark_gap()
+            self.modes[key] = "incomplete"
+            self.errors += 1
+            self._sample(key, True)
+        finally:
+            try:
+                client.call("close")
+            except Exception:
+                pass
+
     def final_snapshot(self):
+        if self.finalized:
+            return
+        self.finalized = True
         self.stop()
         self._join()
-        if time.monotonic() >= self.until:
+        if time.monotonic() >= self.until and not self.sessions:
             return
         # One slow target must not multiply the exit latency by the number of ranks.
+        drain_keys = []
         previous = self.threads
         self.threads = []
         for key, thread in zip(self.sources, previous or [None] * len(self.sources)):
             if thread and thread.is_alive():
                 self.errors += 1
+                if key in self.sessions:
+                    self.modes[key] = "incomplete"
                 continue
             if not previous:
                 self._sample(key, final=True)
                 continue
-            task = threading.Thread(target=self._sample, args=(key, True), daemon=True)
+            drain_keys.append(key)
+            task = threading.Thread(target=self._drain, args=(key,), daemon=True)
             task.start()
             self.threads.append(task)
-        self._join()
+        self._join(drain=True)
+        for key, task in zip(drain_keys, self.threads):
+            if task.is_alive():
+                self.errors += 1
+                self.modes[key] = "incomplete"
 
     def _poll(self, key):
+        if self._begin(key):
+            return
         deadline = time.monotonic()
         while not self.stop_event.is_set() and time.monotonic() < self.until:
             self._sample(key)
@@ -258,8 +379,8 @@ class Sampler:
                 deadline += skipped * self.interval
             self.stop_event.wait(min(deadline, self.until) - now)
 
-    def _join(self):
-        end = time.monotonic() + max(4.1, self.timeout + 0.6)
+    def _join(self, drain=False):
+        end = time.monotonic() + max(110 if drain and self.sessions else 4.1, self.timeout + 0.6)
         for thread in self.threads:
             thread.join(max(0, end - time.monotonic()))
 
@@ -269,6 +390,8 @@ class Sampler:
     def finish(self, run_id=None):
         if self.owner != os.getpid():
             return None
+        if self.use_snapshots and not self.finalized:
+            self.final_snapshot()
         self.stop()
         self._join()
         with self.lock:
@@ -285,7 +408,7 @@ class Sampler:
                                 endpoints=self.targets, snapshots=self.samples, errors=self.errors,
                                 targets=[{k: v for k, v in src.items() if k in ("target_id", "url", "role", "kind")}
                                          for src in self.sources.values()],
-                                summary=summary, events=self.events, host=self.host, missed=self.missed,
+                                sampling_modes=self.modes, summary=summary, events=self.events, host=self.host, missed=self.missed,
                                 duration_limit_reached=time.monotonic() >= self.until)
             finally:
                 self.path.unlink(missing_ok=True)
@@ -320,7 +443,9 @@ def start(base_url, meta, *, discover_router=False, directory=None):
                       opts.get("timeout_ms", DEFAULT_TIMEOUT_MS) / 1000, directory=directory)
     try:
         if (discover_router or filename) and opts.get("eplb", True):
-            sampler.enable_eplb()
+            sampler.enable_eplb(kv_logs=opts.get("kv_logs", True))
+        sampler.use_snapshots = bool((discover_router or filename) and sampler.interval == 1
+                                     and opts.get("server_snapshots", True))
         sampler.start()
     except Exception:
         sampler.finish()

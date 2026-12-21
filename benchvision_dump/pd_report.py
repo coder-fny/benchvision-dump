@@ -12,7 +12,7 @@ import zipfile
 from html import escape
 from pathlib import Path
 
-from . import kv_wait, raw_metrics, report_storage, ep_report, itl_report
+from . import kv_reads, kv_wait, raw_metrics, report_storage, ep_report, itl_report
 
 
 def read_export(filename):
@@ -708,7 +708,9 @@ def render(args):
                 points[role].append(point)
     if not any(balance.values()) and not data.get("recovered"):
         missing.append("无可用的逐 DP 增量，不计算负载不均衡率")
-    transfers=[e for s in samples if s["target_id"]=="D_log" for e in s.get("events",[]) if e["kind"]=="mooncake_read"]
+    log_samples = data.get("saved_events") or samples
+    transfers = kv_reads.collect(log_samples, target_roles)
+    log_status = [(s["target_id"], s["kv_log_status"]) for s in log_samples if s.get("kv_log_status")]
     if "P" in groups_by_role and "D" in groups_by_role and not transfers and not any("transfer_bytes" in v.get("delta",{}) for v in info.get("summary",{}).values()):
         missing.append("缺少 KV 传输字节计数，不能根据块数推断带宽")
     devices = [s for s in samples if s.get("devices")]
@@ -828,17 +830,8 @@ def render(args):
     if counters:
         h += table(["节点","传输次数","传输 GiB","失败次数"],[
             (k,d.get("transfers"),d["transfer_bytes"]/2**30,d.get("transfer_failures")) for k,d in counters])
-    if transfers:
-        size=sum(e["bytes"] for e in transfers)
-        if size and info.get("summary",{}).get("D",{}).get("delta",{}).get("transfer_bytes")==0:
-            h+='<p><strong>来源差异</strong>　D 端 Prometheus 传输计数增量为 0，以下数据使用 D 端日志中的 READ 事件。请求与吞吐趋势面板保留原始计数器的读数。</p>'
-        h+=table(["D 端 READ 事件","传输 GiB","全轮平均 MiB/s"],[[len(transfers),size/2**30,size/seconds/2**20 if seconds else None]])
-        h+=table(["单次 READ","均值","最小","P50","P90","P95","P99","最大"],
-                 [[label]+distribution([e[k]/scale for e in transfers]) for k,label,scale in
-                  [("duration_ms","耗时 ms",1),("bytes","数据 MiB",2**20),("ranges","区间数量",1)]])
-        h+='<p>取自 BenchVision 捕获的 D 端传输日志。一次 READ 可包含多个请求，平均吞吐按客户端总时长计算。</p>'
-    else:
-        h+='<p>未采集到 READ 事件，计数器可用性见引擎表。</p>'
+    has_d_bytes = any(target_roles.get(k, k) == "D" for k, _ in counters)
+    h += kv_reads.panel(transfers, seconds, table, distribution, has_d_bytes, log_status)
     h+='</section>'
     raw = {r:{} for r in groups_by_role}
     for item in samples:
@@ -865,11 +858,26 @@ def render(args):
     h+='<select id="hw"><option value="power_w">功耗 W</option><option value="hbm_used_mb">HBM MiB</option><option value="utilization_pct">利用率 %</option></select><select id="card"></select><div id="hwplot"></div></section>'
     h+='<section id="allmetrics">'+role_heading("raw","原始服务指标")+raw_metrics.PANEL
     h += '<section id="requests"><h2>逐请求明细</h2><select id="field"></select><div class="legend"><span><i class="dot" style="background:#008a73"></i>常规请求</span><span><i class="dot" style="background:#d18428"></i>超过 P95</span><span id="p95"></span></div><canvas id="scatter"></canvas><p id="pick">点击散点定位请求，横轴为完成时间。</p><button id="prev">上一页</button> <button id="next">下一页</button> <span id="page"></span><div id="details" class="scroll"></div></section>'
-    h += '<section><h2>采集覆盖与开销</h2>'
+    h += '<section id="coverage"><h2>采集覆盖与开销</h2>'
     coverage=[]
+    timing=[]
+    modes=[]
     for target in info.get("targets",[]):
         key=target["target_id"]
         g=[s for s in samples if s["target_id"]==key]
+        mode = info.get("sampling_modes", {}).get(key)
+        if mode:
+            costs = [s["snapshot_ms"] for s in g if "snapshot_ms" in s]
+            stats = distribution(costs) if costs else [None]*7
+            modes.append([key, {"server":"服务端定时快照", "http":"HTTP 轮询",
+                                "incomplete":"快照不完整"}.get(mode, mode),
+                          len(costs), stats[2], stats[4], stats[-1]])
+        measured = [s for s in g if "fetch_ms" in s and "parse_ms" in s and "error" not in s]
+        if measured:
+            fetch = distribution([s["fetch_ms"] for s in measured])
+            parse = distribution([s["parse_ms"] for s in measured])
+            timing.append([key,len(measured),fetch[2],fetch[4],fetch[-1],parse[4],
+                           sum(bool(s.get("interval_average")) for s in measured)])
         errs=sum("error" in s for s in g)
         timeouts=sum("timeout" in str(s.get("error","")).lower() for s in g)
         ok=[s["timestamp_unix"] for s in g if "error" not in s]
@@ -881,8 +889,14 @@ def render(args):
                          info.get("missed",{}).get(key),longest,
                          sum(s.get("complete")==False for s in g),sum(len(s.get("events",[])) for s in g)])
     h+=table(["来源","尝试","成功率","错误","超时","跳过","最长有效采样间隔 s","不完整","事件"],coverage)
+    if modes:
+        h+=table(["节点","采集方式","快照数","快照 P50 ms","快照 P95 ms","快照最大 ms"],modes)
+        h+='<p>服务端快照耗时包括读取、汇总和压缩。压测结束后批量读取，耗时不代表推理延迟。快照不完整时仅展示可取回的数据。</p>'
     if any(row[4] or row[5] for row in coverage):
         h+='<p>采样告警 · 成功率按实际尝试计算，跳过的周期不计入分母。可核对的跨周期计数按实际间隔计算，未补造逐秒数据。</p>'
+    if timing:
+        h+=table(["节点","有效采样","抓取 P50 ms","抓取 P95 ms","抓取最大 ms","解析 P95 ms","跨周期均速区间"],timing)
+        h+='<p>抓取包括 HTTP 请求、响应读取与文本解码。解析包括指标处理，不含写盘。按实际计数差恢复的区间均速不能还原瞬时排队。</p>'
     if info.get("timeout_s"):
         h+=f'<small>HTTP 超时 {fmt(info["timeout_s"])} 秒</small>'
     usage=info.get("collector",{})
@@ -903,7 +917,7 @@ def render(args):
     if metrics:
         h+= '<details><summary>压测结果</summary>'+table(["指标","数值"],[(k,v) for k,v in metrics.items() if isinstance(v,(float,int))])+'</details>'
     for name,obj in [("运行参数",data.get("config")),("客户端原始结果",metrics),("采集覆盖与开销",info),
-                     ("采样异常与事件",data.get("saved_events") or [s for s in samples if s.get("events") or s.get("error")])]:
+                     ("采样异常与事件",data.get("saved_events") or [s for s in samples if s.get("events") or s.get("error") or s.get("kv_log_status")])]:
         if obj:
             h+=report_storage.record(name,obj)
     h+='</section>'
@@ -961,7 +975,7 @@ def render(args):
     </style>""")
     h = h.replace('<section>', '<section class="card">').replace('<section id=', '<section class="card" id=')
     context = dict(ep=ep_traces,previewCumulative=bool(sim),timed=timed,clientSeconds=seconds,interval=info.get("interval_s"),stages=has_stages,
-                   transfers=bool(transfers or any(d.get("delta",{}).get("transfer_bytes") for d in info.get("summary",{}).values())))
+                   transfers=bool(transfers or log_status or any(d.get("delta",{}).get("transfer_bytes") for d in info.get("summary",{}).values())))
     source_kind = "HTML" if data.get("recovered") else "ZIP"
     h+='<footer>BenchVision '+source_kind+' · SHA-256 '+digest+'</footer></main>'
     hardware = [[s["timestamp_unix"]-start,s["devices"]] for s in devices]

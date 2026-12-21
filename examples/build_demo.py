@@ -211,7 +211,7 @@ def sample_side(side, rows, samples):
                     rounds = max(1, out//3)
                     accepted = min(out-rounds, round(rounds*(1.7+.45*math.sin(t/5+k))))
                     c.update(drafts=rounds, draft_tokens=3*rounds, accepted_tokens=accepted)
-                    events.append(dict(kind="mooncake_read", bytes=size, duration_ms=ms, ranges=r["blocks"]))
+                    events.append(dict(kind="mooncake_read", engine=k, timestamp_unix=START+t, bytes=size, duration_ms=ms, ranges=r["blocks"]))
                 first = r["p_s"] if side=="P" else r["ttft_s"]-r["p_s"]
                 queue = r["queue_s"] if side=="P" else .002
                 decode = 0 if side=="P" else r["e2e_s"]-r["ttft_s"]
@@ -249,15 +249,13 @@ def sample_side(side, rows, samples):
         label = '{request_type="completion"}'
         raw.append(f"vllm:request_render_duration_seconds_sum{label} {sum(s['request_render_duration'] for s in stages)}")
         raw.append(f"vllm:request_render_duration_seconds_count{label} {sum(c['completed'] for c in counts)}")
-        # A slow D scrape misses five ticks. The simulated engines and logs keep running.
-        if side == "D" and 21 <= t < 27:
-            if t == 21:
-                samples.append(dict(timestamp_unix=START+t, target_id=side, role=side,
-                                    kind="vllm", error="TimeoutError"))
-                series.mark_gap()
-        else:
-            samples.append(dict(timestamp_unix=START+t,target_id=side,role=side,kind="vllm",samples=raw,
-                                **series.update(raw,t,{"run_id":"demo-"+side})))
+        # Deterministic synthetic timings. The example never reads real services.
+        cost = (4 if side == "P" else 6) + (t * 7 % 13) / 4
+        samples.append(dict(timestamp_unix=START+t, target_id=side, role=side, kind="vllm",
+                            samples=raw, snapshot_ms=cost,
+                            **series.update(raw,t,{"run_id":"demo-"+side})))
+        if side == "D" and t == 63:
+            samples[-1]["kv_log_status"] = "已解析新增日志（合成示例）"
         if side == "P" and t == 63:
             samples[-1]["events"] = [e for i in range(1, 61) for e in expert_events(side, i)]
             for e in samples[-1]["events"]:
@@ -289,8 +287,8 @@ def main():
     targets.extend([dict(kind="npu",target_id="npu"),dict(kind="log",role="D",target_id="D_log")])
     seconds = max(r["end"] for r in rows)
     info = dict(path=f"metrics/{DEMO_ID}.jsonl.gz", targets=targets, summary=summary, interval_s=DEFAULT_INTERVAL_MS/1000,
-                timeout_s=DEFAULT_TIMEOUT_MS/1000, missed={"P":0,"D":5},
-                snapshots=len(samples)-1, errors=1, collector=dict(cpu_seconds=.31,child_cpu_seconds=.09,
+                timeout_s=DEFAULT_TIMEOUT_MS/1000, missed={"P":0,"D":0}, sampling_modes={"P":"server","D":"server"},
+                snapshots=len(samples), errors=0, collector=dict(cpu_seconds=.31,child_cpu_seconds=.09,
                 peak_rss_kib=27300,nice=10))
     record = dict(schema="bvd.pd.1", run_id=DEMO_ID, simulation=True, client=options, config=options,
                   server=dict(instances=[server(s) for s in "PD"]), start_unix=START, seconds=seconds,

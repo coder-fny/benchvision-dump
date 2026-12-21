@@ -31,7 +31,7 @@ class PerfMetaPlugin:
         """Register the read-only metadata routes on the FastAPI app."""
         try:
             from fastapi import Request
-            from fastapi.responses import JSONResponse
+            from fastapi.responses import JSONResponse, Response
         except Exception:  # pragma: no cover - fastapi always present in vLLM
             logger.warning("[bmv] fastapi unavailable, /_perf_meta not attached")
             return
@@ -60,7 +60,22 @@ class PerfMetaPlugin:
             value = request.query_params.get("after")
             if value is not None and not (value.isdecimal() and len(value) <= 20):
                 return JSONResponse({}, status_code=400)
-            return eplb.snapshot(int(value) if value else None)
+            return eplb.snapshot(int(value) if value else None, request.query_params.get("kv"))
+
+        @app.post(perfmeta.ENDPOINT_PATH + "/snapshots")
+        def _snapshots(request: Request, payload: dict):
+            if not perfmeta.check_auth(request.headers.get("authorization")):
+                return JSONResponse({}, status_code=401)
+            op, token, number = (payload.get(k) for k in ("op", "token", "number"))
+            if (op not in ("start", "read", "close") or type(number) is not int
+                    or not 0 <= number <= 86402 or not isinstance(token, str)
+                    or len(token) != (0 if op == "start" else 32)):
+                return JSONResponse({}, status_code=400)
+            try:
+                from .capture.snapshots import relay
+                return Response(relay(op, token, number), media_type="application/octet-stream")
+            except Exception:
+                return JSONResponse({}, status_code=503)
 
         @app.post(perfmeta.REGISTER_PATH)
         async def _register_worker(request: Request):

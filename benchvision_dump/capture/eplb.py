@@ -31,7 +31,8 @@ FIELDS = {
     "skipped": ("current", "proposed"),
 }
 KINDS = tuple(FIELDS)
-SIZE = HEADER.size + CAPACITY * SLOT.size
+KEY_SIZE = 32
+SIZE = HEADER.size + CAPACITY * SLOT.size + KEY_SIZE
 _history = None
 
 
@@ -147,6 +148,8 @@ def install(owner=False):
                 or info.st_uid != os.getuid() or info.st_mode & 0o077):
             return
         _history = History(fd, hashlib.sha256(path.name.encode()).hexdigest()[:16])
+        if owner:
+            _history.buf[-KEY_SIZE:] = os.urandom(KEY_SIZE)
     finally:
         os.close(fd)
     os.environ[ENV] = path.name
@@ -154,18 +157,32 @@ def install(owner=False):
         logging.getLogger('vllm.distributed.eplb.' + module).addFilter(Observer())
 
 
-def snapshot(after=None):
-    return _history.snapshot(after) if _history else {}
+def snapshot(after=None, kv=None):
+    if not _history:
+        return {}
+    result = _history.snapshot(after)
+    if kv:
+        try:
+            from . import kvlog
+            secret = _history.buf[-KEY_SIZE:]
+            if any(secret) and ((after is None) == (kv == "start")):
+                result["kv"] = kvlog.boundary(secret, kv)
+        except Exception:
+            result["kv"] = {}
+    return result
 
 
 class Cursor:
     """Per-benchmark high-water mark, never reset server state."""
-    def __init__(self, url, opener, timeout):
+    def __init__(self, url, opener, timeout, decode=False):
         self.url = url + "/_perf_meta/eplb"
         self.opener = opener
         self.timeout = min(timeout, .8)
         self.session = None
         self.seq = None
+        self.decode = decode
+        self.kv_cursor = None
+        self.kv_status = "日志采集不可用"
 
     def read(self, final):
         import json
@@ -175,19 +192,31 @@ class Cursor:
             return {}
         try:
             url = self.url + ("?after=" + str(self.seq) if final else "")
+            if self.decode and not final:
+                url += "?kv=start"
+            elif self.kv_cursor:
+                from urllib.parse import urlencode
+                url += "&" + urlencode({"kv": self.kv_cursor})
             req = urllib.request.Request(url, headers={"Accept": "application/json"})
             token = perfmeta.auth_token()
             if token:
                 req.add_unredirected_header("Authorization", "Bearer " + token)
             before = time.time()
-            with self.opener.open(req, timeout=self.timeout) as response:
-                body = response.read(3 * 1024 * 1024)
+            with self.opener.open(req, timeout=3 if final and self.kv_cursor else self.timeout) as response:
+                body = response.read((7 if self.kv_cursor else 3) * 1024 * 1024)
             data = json.loads(body)
             seq, session = data['cursor'], data['session']
             if type(seq) is not int or seq < 0 or not re.fullmatch('[a-f0-9]{16}', session):
                 raise ValueError()
             if not final:
                 self.seq, self.session = seq, session
+                if self.decode:
+                    kv = data.get("kv") or {}
+                    cursor = kv.get("cursor")
+                    if isinstance(cursor, str) and len(cursor) <= 256:
+                        self.kv_cursor = cursor
+                    elif kv.get("status") == "no_file":
+                        self.kv_status = "未发现可读文件日志"
                 return {"ep_status": "started"}
             if session != self.session or seq < self.seq:
                 return {"ep_status": "restarted"}
@@ -205,6 +234,17 @@ class Cursor:
                 if re.fullmatch('[a-f0-9]{16}', item.get('model_id','')):
                     values['model_id'] = item['model_id']
                 events.append(dict(values, kind=kind, timestamp_unix=before-age))
-            return dict(events=events, ep_status="complete", ep_lost=int(data.get("lost",0)))
+            result = dict(events=events, ep_status="complete", ep_lost=int(data.get("lost",0)))
+            if self.decode:
+                result["kv_log_status"] = self.kv_status
+                if self.kv_cursor:
+                    try:
+                        from .kvlog import decode
+                        numeric = decode(data.get("kv") or {})
+                        result["kv_log_status"] = numeric["kv_log_status"]
+                        events.extend(numeric.get("events", []))
+                    except Exception:
+                        result["kv_log_status"] = "日志解析失败"
+            return result
         except Exception:
             return {"ep_status": "unavailable"}
