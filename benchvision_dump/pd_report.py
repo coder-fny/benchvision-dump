@@ -302,7 +302,35 @@ def latency_stats(rows, metrics, token):
     return stats
 
 
-def latency_cards(rows, metrics=None, itl=None):
+def cache_card(groups, summary):
+    """Use ratios of sums across nodes. Don't mix decode KV reads into prefill hits."""
+    from .report_data import number
+    cache = next((r for r in ("P", "S", "D") if groups.get(r)), None)
+    spec = next((r for r in ("D", "S", "P") if groups.get(r)), None)
+
+    def cell(role, label, num, den, length=False):
+        items = [summary.get(k, {}).get("delta", {}) for k in groups.get(role, [])]
+        text, detail = "-", "未采集完整计数或分母为零"
+        if items and all(number(d.get(num)) and number(d.get(den)) for d in items):
+            a, b = sum(d[num] for d in items), sum(d[den] for d in items)
+            if b and (length or a <= b):
+                if length:
+                    text = f"{1+a/b:.3f}"
+                    detail = f"1 + 接收草稿 {a:,} tokens ÷ {b:,} 轮"
+                else:
+                    text = f"{100*a/b:.2f}%"
+                    detail = f"命中 {a:,} ÷ 查询 {b:,} tokens"
+        prefix = role+" · " if role in ("P", "D") else ""
+        return f'<div title="{detail}"><small>{prefix}{label}</small><b>{text}</b></div>'
+
+    cells = [cell(cache, "本地命中率", "local_hits", "local_queries"),
+             cell(cache, "外部命中率", "external_hits", "external_queries"),
+             cell(spec, "平均接收长度", "accepted_tokens", "drafts", True)]
+    return ('<article id="cache-summary"><strong>Prefix Cache · 投机解码</strong>'
+            '<small>% / tokens</small><div>' + "".join(cells) + '</div></article>')
+
+
+def latency_cards(rows, metrics=None, itl=None, overview=""):
     if itl is None:
         itl = itl_report.summarize(metrics or {})[0]
     panels = []
@@ -316,7 +344,7 @@ def latency_cards(rows, metrics=None, itl=None):
                 text = f"{value:,.3f}"
             cells.append(f'<div><small>{name}</small><b>{text}</b></div>')
         panels.append(f'<article><strong>{label}</strong><small>ms</small><div>{"".join(cells)}</div></article>')
-    return '<div class="latency-cards">'+''.join(panels)+'</div>'
+    return '<div class="latency-cards">'+''.join(panels)+overview+'</div>'
 
 
 def rank_balance(group, summary):
@@ -744,7 +772,7 @@ def render(args):
     h = h.replace('<title>',itl_report.metadata(itl)+'<title>',1)
     if any(x is not None for x in itl):
         h = h.replace('<a href="#lengths">','<a href="#itl">ITL 分布 ↓</a><a href="#lengths">',1)
-    h += latency_cards(rows,metrics,itl)
+    h += latency_cards(rows,metrics,itl,cache_card(groups_by_role,info.get("summary",{})))
     h += '''<section class="card" id="tokens">
     <div class="row"><h2>请求与吞吐趋势</h2><div class="switch" id="source">
     <button data-side="client">客户端</button><button data-side="P">P · Prefill</button><button data-side="D">D · Decode</button><button data-side="both">双端对比</button></div></div>
@@ -976,6 +1004,12 @@ def render(args):
     h = h.replace('<section>', '<section class="card">').replace('<section id=', '<section class="card" id=')
     context = dict(ep=ep_traces,previewCumulative=bool(sim),timed=timed,clientSeconds=seconds,interval=info.get("interval_s"),stages=has_stages,
                    transfers=bool(transfers or log_status or any(d.get("delta",{}).get("transfer_bytes") for d in info.get("summary",{}).values())))
+    first = data.get("first_request_unix")
+    if number(first) and 0 <= first-start < duration:
+        context["requestOffset"] = first-start
+    elif data.get("start_unix") is not None:
+        context["requestOffset"] = 0
+    context["completed"] = n
     source_kind = "HTML" if data.get("recovered") else "ZIP"
     h+='<footer>BenchVision '+source_kind+' · SHA-256 '+digest+'</footer></main>'
     hardware = [[s["timestamp_unix"]-start,s["devices"]] for s in devices]
@@ -1151,6 +1185,7 @@ function addGuide(id,groups,x,y,width,labels,lo,hi){
   const loc=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse())
   if(loc.x<68||loc.x>width-34||loc.y<10||loc.y>201){hideTip();return}
   const time=lo+Math.max(0,Math.min(1,(loc.x-75)/(width-116)))*(hi-lo)
+  const outside=id==='chart'&&side!=='client'&&$('series').value==='cumulative_qps'&&excludedPhase(time)
   const nearest=visible.map(g=>g.find(p=>p.length===5&&p[3]<time&&time<p[4])||g.reduce((a,b)=>!a||Math.abs(b[0]-time)<Math.abs(a[0]-time)?b:a,null))
   const anchor=[time]
   hideTip()
@@ -1166,7 +1201,8 @@ function addGuide(id,groups,x,y,width,labels,lo,hi){
   mark('rect',{x:x(time)-39,y:193,width:78,height:19,rx:4,fill:'#103d42'})
   mark('text',{x:x(time),y:207,'text-anchor':'middle',style:'fill:white;font-size:11px'}).textContent=time.toFixed(3)+' s'
   const lines=[title+' · 横轴 '+time.toFixed(3)+' s']
-  nearest.forEach((point,j)=>{
+  if(outside)lines.push(outside+' · 不计入累计 QPS')
+  else nearest.forEach((point,j)=>{
    const role=labels?.[j]?labels[j]+'　':''
    if(!point){lines.push(role+'无采样');return}
    const [t,v,window]=point
@@ -1198,6 +1234,14 @@ function plot(id,groups,labels,colors=['#008a73','#617698'],compare=false){
  const tick=v=>id==='rawplot'&&(Math.abs(v)>=1e6||Math.abs(v)>0&&Math.abs(v)<.01)?v.toExponential(1):Number(v.toFixed(2))
  let s='<svg viewBox="0 0 '+width+' 225">'
  for(let i=0;i<=4;i++){let v=min+(max-min)*i/4,t=lo+i*(hi-lo)/4;s+='<path stroke="#dfe8e8" d="M75 '+y(v)+'H'+(width-41)+'"/><text text-anchor="end" x="67" y="'+(y(v)+4)+'">'+tick(v)+'</text><text text-anchor="middle" x="'+x(t)+'" y="217">'+t.toFixed(hi-lo<1?3:hi-lo<10?2:1)+' s</text>'}
+ if(id==='chart'&&side!=='client'&&$('series').value==='cumulative_qps'){
+  for(const [a,b,label] of [[lo,Math.min(hi,benchWindow.start),'准备阶段'],[Math.max(lo,benchWindow.end),hi,'收尾阶段']]){
+   if(b<=a)continue
+   const w=x(b)-x(a)
+   s+='<rect class="excluded" x="'+x(a)+'" y="22" width="'+w+'" height="170" fill="#e6edef" opacity=".8"/>'
+   if(w>68)s+='<text x="'+(x(a)+w/2)+'" y="104" text-anchor="middle">'+label+'</text>'
+  }
+ }
  const bands=new Set()
  for(const g of groups)for(const p of g){
   if(p.length!==5||p[1]!==null||p[4]<=lo||p[3]>=hi||bands.has(p[2]))continue
@@ -1377,18 +1421,54 @@ function cumulativeClient(records,seconds,width){
   return cumulativePoint(end,count,end)
  })
 }
+// All targets and ranks share one benchmark window, even when Decode starts later.
+function benchmarkWindow(points,seconds,offset,completed,duration,step){
+ const span=Number.isFinite(seconds)&&seconds>0?seconds:null
+ if(Number.isFinite(offset)&&offset>=0&&offset<duration&&span)
+  return {start:offset,end:offset+span,source:'首请求时间'}
+ let first=Infinity,last=0,total=0
+ const previous=new Map()
+ for(const [role,series] of Object.entries(points)){
+  for(const p of series){
+   const id=role+'/'+p.target
+   if(p.qps>0||p.num_requests_running>0||p.num_requests_waiting>0||p.prompt_tps>0||p.generation_tps>0)
+    first=Math.min(first,previous.get(id)??p.t)
+   previous.set(id,p.t)
+   if(points.D?.length&&role!=='D')continue
+   if(p.qps>0){
+    last=Math.max(last,p.t)
+    total+=p.cumulativeDelta??Math.round(p.qps*(p.elapsed||p.cumulativeElapsed))
+   }
+  }
+ }
+ // Older HTML has relative clocks only. Check the inferred start against activity.
+ if(span&&completed>0&&total===completed&&last>=span&&
+    Math.abs(last-span-first)<=Math.max(2*step,2))
+  return {start:last-span,end:last,source:'估算 · 末次完成采样与客户端时长'}
+ if(Number.isFinite(first))return {start:first,end:span?first+span:last>first?last:duration,source:'估算 · 首次活动前的采样'}
+ return {start:0,end:duration,source:'未识别正式区间，沿用采样时间'}
+}
+const benchWindow=benchmarkWindow(points,ctx.clientSeconds,ctx.requestOffset,ctx.completed??rows.length,duration,step)
+function excludedPhase(t){
+ return t<benchWindow.start?'准备阶段':t>benchWindow.end?'收尾阶段':''
+}
 function cumulativeServer(data,get,rank){
- let count=0,elapsed=0,estimated=false
+ const {start,end,source}=benchWindow
+ let count=0,estimated=source.startsWith('估算')
  const line=[]
  for(let i=1;i<data.length;i++){
-  const p=data[i],rate=get(p),dt=p.elapsed||p.cumulativeElapsed
+  const p=data[i],prev=data[i-1].t
+  if(p.t<=start)continue
+  if(prev>=end)break
+  const rate=get(p),dt=p.elapsed||p.cumulativeElapsed
   const delta=(rank==null?p:p.dp[rank])?.cumulativeDelta??Math.round(rate*dt)
-  // Never integrate across a reset or an interval with no trustworthy delta.
-  if(!(dt>0)||!Number.isFinite(rate)||rate<0||p.t<=data[i-1].t)break
-  estimated=estimated||p.bridge==='估算'||!!p.cumulativeElapsed
+  if(!(dt>0)||!Number.isFinite(rate)||rate<0||p.t<=prev)break
+  // Never split a counter delta by interpolation across a boundary.
+  if(p.t>end&&p.t-end>step*1.5)break
+  estimated=estimated||p.bridge==='估算'||!!p.cumulativeElapsed||prev<start&&delta>0||p.t>end&&delta>0
   count+=delta
-  elapsed+=dt
-  line.push(cumulativePoint(p.t,count,elapsed,estimated))
+  const t=Math.min(p.t,end)
+  line.push(cumulativePoint(t,count,t-start,estimated))
  }
  return markGaps(line,step)
 }
@@ -1445,8 +1525,9 @@ function trend(){
   $('hint').textContent+=(rate?' 速率按采样区间中点归窗。':' 每个窗口对有效读数取算术平均。')+' 原始采样间隔约 '+step+' 秒。'
  }
  if(cumulative){
-  $('basis').textContent='各节点自首次采样起的累计完成数 ÷ 累计采样时长'
-  $('hint').textContent='包含压测前后的空闲时间。缩放不重置起点，计数器重置或缺少有效增量时停止累计。P、D 分别计数，不相加。'
+  const {start,end,source}=benchWindow
+  $('basis').textContent='累计完成数 ÷ 已过压测时间 · '+start.toFixed(2)+'–'+end.toFixed(2)+' s（'+source+'）'
+  $('hint').textContent='灰色区间不计入累计 QPS。准备 '+start.toFixed(2)+' s，收尾 '+Math.max(0,duration-end).toFixed(2)+' s。各节点与 DP 共用起点，缩放不重置。边界按整段计数，缺失或重置时停止累计。'
  }
  const lines=[],labels=[],colors=[]
  if(both||scope==='total'||$('scope').hidden){

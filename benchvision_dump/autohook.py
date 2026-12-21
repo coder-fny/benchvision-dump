@@ -323,6 +323,15 @@ def _on_bench_exit(kind: str, injected, t0: float, sampler=None) -> None:
             return
 
         record = recorder.pd_archive(record)
+        # vLLM records request starts on the benchmark process perf_counter.
+        # Preserve the clock mapping at capture time, never on the report host.
+        starts = record["metrics"].get("start_times")
+        if isinstance(starts, list) and starts and len(starts) == record["metrics"].get("completed"):
+            now = time.perf_counter()
+            if all(type(t) in (int, float) and 0 < t <= now for t in starts):
+                first = time.time() - (now - min(starts))
+                if first >= t0:
+                    record["first_request_unix"] = first
         from .capture import reproduction
         reproduction.attach(record, runstate.state().get("reproduction", {}), perf_meta)
         if sampler is not None:
