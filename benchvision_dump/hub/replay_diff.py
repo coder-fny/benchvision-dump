@@ -83,7 +83,7 @@ def extract(source):
         cmd=clean(m[3])
         put('命令来源',role,title+' · '+clean(m[2]))
         put('完整命令',role,cmd)
-        group=role+' · 启动参数' if role in ('P','D','服务端') else role+' · 参数'
+        group=role+' · 启动参数' if role=='服务端' or re.fullmatch(r'[PD]\d*',role) else role+' · 参数'
         try:args=shlex.split(cmd.replace('\\\n',' '),comments=True)
         except ValueError:continue
         i=0

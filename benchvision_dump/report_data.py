@@ -101,7 +101,8 @@ def normalize(data, samples):
         if targets[key].get("url"):
             config.setdefault(side.lower(), targets[key]["url"])
     if not nodes:
-        nodes = [dict(role=side, env_snapshot={}) for side in by_id.values()]
+        nodes = [dict(role=side, target_id=key, env_snapshot={}, url=targets[key].get("url"))
+                 for key, side in by_id.items()]
     if not nodes and (mode or config.get("p")):
         nodes = [dict(role=s,env_snapshot={}) for s in ("PD" if config.get("d") or mode=="pd_disaggregated" else fallback)]
     # Never conflate separate instances with identical local DP indices.

@@ -483,10 +483,10 @@ def command_details(meta):
                        '</small><pre>'+escape(saved or launch_block(node))+'</pre></div>')
 
     for node in nodes:
-        role = node.get("role") or "服务端"
+        role = node.get("target_id") or node.get("role") or "服务端"
         if role=="S": role="服务端"
         local = servers.get(node.get("run_id")) or {}
-        source = {**node, **local}
+        source = {**node, **local, "role": role}
         env = {**(local.get("env_snapshot") or {}), **(node.get("env_snapshot") or {})}
         for key in node.get("env_delta", {}).get("removed", []):
             env.pop(key, None)
@@ -498,6 +498,12 @@ def command_details(meta):
             comparisons.append(launch_environment_table(source))
         else:
             entries.append(launch_environment_table(source))
+        if not source.get("launch_argv") and not source.get("recorded_text"):
+            target = role + " " + str(node.get("url") or "")
+            note = node.get("metadata_note") or "指标采样不包含进程参数"
+            entries.append("<p>"+escape(target)+" 未记录服务启动命令。"+escape(note)+"。</p>")
+        elif node.get("metadata_note"):
+            entries.append("<p>"+escape(role+" · "+node["metadata_note"])+"</p>")
         add(role, source, f"复制 {role} 命令及环境变量")
     if client.get("launch_argv") or client.get("recorded_text"):
         if client.get("provenance") in ("procfs", "KERN_PROCARGS2", "python argv", "历史 HTML 命令快照"):
@@ -544,7 +550,7 @@ def replay(meta):
             return None
         if len(set(vals)) == 1:
             return vals[0]
-        return " / ".join(n["role"]+" "+(v or "—") for n,v in zip(nodes,vals))
+        return " / ".join((n.get("target_id") or n["role"])+" "+(v or "—") for n,v in zip(nodes,vals))
 
     def block(title, rows):
         pairs = "".join(f"<dt>{escape(k)}</dt><dd>{fmt(v)}</dd>" for k,v in rows if v is not None)
@@ -569,10 +575,13 @@ def replay(meta):
     service = []
     for node in nodes:
         role = node["role"]
-        service.append(("服务端" if role=="S" else role+" 端",opt.get(role.lower())))
+        label = node.get("target_id") or role
+        service.append(("服务端" if role=="S" else label+" 端",node.get("url") or opt.get(role.lower())))
+        if label != role and parallel_strategy(node):
+            service.append((label+" 并行策略",parallel_strategy(node)))
         devices = node.get("env_snapshot",{}).get("ASCEND_RT_VISIBLE_DEVICES")
         if devices:
-            service.append((role+" 端 NPU",devices))
+            service.append((label+" 端 NPU",devices))
     dp,tp = values("--data-parallel-size"),values("--tensor-parallel-size")
     if dp and tp:
         service.append(("并行配置",f"DP {dp} × TP {tp}"))

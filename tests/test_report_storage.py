@@ -56,3 +56,12 @@ class StorageTest(unittest.TestCase):
         self.assertEqual(len(data['values']), 2)
         expanded = [list(zip(data['axes'][t], data['values'][v])) for t,v in data['refs']]
         self.assertEqual(json.dumps(expanded), json.dumps(lines))
+
+    def test_multiple_targets_without_commands(self):
+        from benchvision_dump.report_data import normalize
+        from benchvision_dump.pd_report import replay, command_details
+        targets = [dict(role=r[0], target_id=r, url='http://'+r) for r in ('P0','P1','P2','D')]
+        m, *_ = normalize(dict(run_id='capture-test', config={}, metrics_timeseries=dict(targets=targets),
+                               metrics=dict(completed=1, duration=1)), [])
+        self.assertIn('http://P2', replay(m))
+        self.assertEqual(command_details(m)[0].count('未记录服务启动命令'), 4)

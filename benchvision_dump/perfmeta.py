@@ -258,6 +258,7 @@ def init_from_args(args=None) -> dict:
             ("tensor_parallel_size", "tensor_parallel_size"),
             ("pipeline_parallel_size", "pipeline_parallel_size"),
             ("data_parallel_size", "data_parallel_size"),
+            ("enable_expert_parallel", "enable_expert_parallel"),
             ("kv_transfer_config", "kv_transfer_config"),
         ):
             try:

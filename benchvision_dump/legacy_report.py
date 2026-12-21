@@ -47,6 +47,8 @@ def read_summary(filename):
         except ValueError:
             pass
         node["role"]=unescape(name)
+        if re.fullmatch(r"[PD]\d+", name):
+            node["target_id"], node["role"] = name, name[0]
         data["server"]["instances"].append(node)
     series = {}
     match = re.search(r'const \$=id=>document.getElementById\(id\),duration=[^,]+,groups=',source)

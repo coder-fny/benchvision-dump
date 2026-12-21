@@ -4,10 +4,10 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import sys
 import time
 import threading
 import uuid
-from urllib.parse import urlsplit
 
 from .. import config
 from . import DEFAULT_INTERVAL_MS, DEFAULT_TIMEOUT_MS, metrics_process, reproduction
@@ -17,9 +17,10 @@ def register(sub):
     import argparse
     p = sub.add_parser('capture',help='从独立进程采集原始压测命令')
     for role in ('p','d'):
-        p.add_argument('--'+role,required=True)
-        p.add_argument('--'+role+'-pid',type=int)
-        p.add_argument('--'+role+'-log')
+        p.add_argument('--'+role, action='append', help='服务地址，可重复指定或用逗号分隔')
+        p.add_argument('--'+role+'-pid',action='append',type=int)
+        p.add_argument('--'+role+'-log',action='append')
+    p.add_argument('--router', help='从 PD 路由发现节点，未指定地址时也可用 VLLM_PERF_PD_ENDPOINTS')
     p.add_argument('--scripts',action='store_true')
     p.add_argument('--include-script', action='append', default=[],
                    help='已被 exec 替换的启动或编排脚本，可重复提供')
@@ -38,29 +39,11 @@ def run(args):
     if not cmd or (args.result and args.result.exists()):
         raise ValueError('需要压测命令，结果文件必须为新文件')
     rid = 'capture-'+uuid.uuid4().hex
-    nodes, targets = [], []
-    for role in 'PD':
-        name = role.lower()
-        url = getattr(args,name)
-        addr = urlsplit(url)
-        if addr.scheme not in ('http','https') or not addr.hostname or addr.username is not None or addr.query or addr.fragment:
-            raise ValueError('需要无凭据的 HTTP(S) 地址')
-        pid = getattr(args,name+'_pid')
-        node = reproduction.process(pid,args.scripts)
-        if args.scripts and pid and not node.get('unavailable'):
-            reproduction.add_parent(node, pid)
-        nodes.append(dict(node,role=role,pid=pid,url=url))
-        target = dict(role=role,target_id=role,url=url)
-        if pid and Path('/proc', str(pid), 'stat').exists():
-            target['pid']=pid
-        if args.engines:
-            target['engine_ids']=list(range(args.engines))
-        targets.append(target)
-        log = getattr(args,name+'_log')
-        if log:
-            targets.append(dict(kind='log',role=role,target_id=role+'_log',path=log))
-    if args.npu:
-        targets.append(dict(kind='npu',target_id='local_npu'))
+    from .external_nodes import prepare
+    nodes, targets = prepare(args)
+    for node in nodes:
+        if node['metadata_note']:
+            print(f"{node['target_id']} · {node['metadata_note']}", file=sys.stderr)
     settings = dict(interval_ms=DEFAULT_INTERVAL_MS,timeout_ms=DEFAULT_TIMEOUT_MS,targets=targets)
     child_env = dict(os.environ, BMV_DISABLE='1')
     record = dict(id=rid,run_id=rid,schema='bvd.external.1',server=dict(instances=nodes),
