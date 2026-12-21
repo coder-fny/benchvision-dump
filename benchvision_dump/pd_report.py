@@ -698,6 +698,8 @@ def render(args):
                            **{k: values.get(k) for k in ("num_requests_running", "num_requests_waiting")}}
                     for rank, values in s.get("engines",{}).items()
                 }
+                if "completed" in s.get("delta", {}):
+                    point["cumulativeDelta"] = s["delta"]["completed"]
                 if s.get("interval_s"):
                     point["elapsed"] = s["interval_s"]
                 if s.get("interval_average"):
@@ -958,7 +960,7 @@ def render(args):
     @media(max-width:540px){.roles button{font-size:12px;padding:7px 8px}}
     </style>""")
     h = h.replace('<section>', '<section class="card">').replace('<section id=', '<section class="card" id=')
-    context = dict(ep=ep_traces,timed=timed,clientSeconds=seconds,interval=info.get("interval_s"),stages=has_stages,
+    context = dict(ep=ep_traces,previewCumulative=bool(sim),timed=timed,clientSeconds=seconds,interval=info.get("interval_s"),stages=has_stages,
                    transfers=bool(transfers or any(d.get("delta",{}).get("transfer_bytes") for d in info.get("summary",{}).values())))
     source_kind = "HTML" if data.get("recovered") else "ZIP"
     h+='<footer>BenchVision '+source_kind+' · SHA-256 '+digest+'</footer></main>'
@@ -1207,15 +1209,15 @@ function plot(id,groups,labels,colors=['#008a73','#617698'],compare=false){
 """
 JS += report_storage.JS + PLOT_JS + r"""
 const palette=['#008a73','#526da1','#ce7819','#9f5598','#348fb2','#b84349','#70832e','#6044bb']
-const metrics={prompt:'输入 TPS',computed_tps:'未命中 TPS',output:'输出 TPS',qps:'完成 QPS',num_requests_running:'Running',num_requests_waiting:'Waiting',inflight:'在途并发数',
+const metrics={prompt:'输入 TPS',computed_tps:'未命中 TPS',output:'输出 TPS',qps:'完成 QPS',cumulative_qps:'累计 QPS',num_requests_running:'Running',num_requests_waiting:'Waiting',inflight:'在途并发数',
  kv_cache_usage_perc:'KV 使用率 %',transfer_bytes_per_s:'KV 传输 B/s',mean_transfer_ms:'平均传输 ms',
  local_hit_ratio:'本地前缀命中率',external_hit_ratio:'外部前缀命中率',spec_acceptance_ratio:'投机接收率',spec_acceptance_length:'投机接收长度'}
-const clientKeys=['prompt','output','qps']
+const clientKeys=['prompt','output','qps','cumulative_qps']
 const roles=Object.keys(points),names={P:"P · Prefill",D:"D · Decode",S:"服务端"}
 const available=roles.filter(r=>points[r].length)
 const hasBoth=rs=>rs.includes("P")&&rs.includes("D")
 const hasData=(r,key)=>points[r].some(p=>Number.isFinite(p[key]))
-const keyFor=k=>({prompt:'prompt_tps',output:'generation_tps'})[k]||k
+const keyFor=k=>({cumulative_qps:'qps',prompt:'prompt_tps',output:'generation_tps'})[k]||k
 function hidePanel(id,hide){
  if(!hide)return
  $(id).closest('section').hidden=true
@@ -1346,16 +1348,45 @@ function drawConcurrency(){
  })
  plot('chart',lines,labels,colors)
 }
+function cumulativePoint(t,count,elapsed,estimated=false){
+ const caption=(estimated?'估算 · ':'')+'累计 '+count.toLocaleString('zh-CN')+' 条 / '+elapsed.toFixed(3)+' s'
+ return [t,count/elapsed,caption]
+}
+function cumulativeClient(records,seconds,width){
+ const bins=Array(Math.ceil(seconds/width)).fill(0)
+ for(const r of records)bins[Math.max(0,Math.ceil(r.end/width)-1)]++
+ let count=0
+ return bins.map((n,i)=>{
+  count+=n
+  const end=Math.min(seconds,(i+1)*width)
+  return cumulativePoint(end,count,end)
+ })
+}
+function cumulativeServer(data,get,rank){
+ let count=0,elapsed=0,estimated=false
+ const line=[]
+ for(let i=1;i<data.length;i++){
+  const p=data[i],rate=get(p),dt=p.elapsed||p.cumulativeElapsed
+  const delta=(rank==null?p:p.dp[rank])?.cumulativeDelta??Math.round(rate*dt)
+  // Never integrate across a reset or an interval with no trustworthy delta.
+  if(!(dt>0)||!Number.isFinite(rate)||rate<0||p.t<=data[i-1].t)break
+  estimated=estimated||p.bridge==='估算'||!!p.cumulativeElapsed
+  count+=delta
+  elapsed+=dt
+  line.push(cumulativePoint(p.t,count,elapsed,estimated))
+ }
+ return markGaps(line,step)
+}
 function trend(){
  if(!sides.length)return
  const client=side==='client'
- const enabled=k=>k==='inflight'?side==='both'&&['P','D'].every(r=>points[r].some(p=>Number.isFinite(p.num_requests_running)&&Number.isFinite(p.num_requests_waiting))):client?clientKeys.includes(k)&&(k==='qps'||rows.every(r=>Number.isFinite(r[k]))):
+ const enabled=k=>k==='inflight'?side==='both'&&['P','D'].every(r=>points[r].some(p=>Number.isFinite(p.num_requests_running)&&Number.isFinite(p.num_requests_waiting))):client?clientKeys.includes(k)&&(k==='qps'||k==='cumulative_qps'||rows.every(r=>Number.isFinite(r[k]))):
   (side==='both'?available:[side]).some(r=>hasData(r,keyFor(k)))
  const first=Object.keys(metrics).find(enabled)
  if(!enabled($('series').value))$('series').value=first||'prompt'
- const k=$('series').value
+ const k=$('series').value,cumulative=k==='cumulative_qps'
  $('windowLabel').hidden=!client
- $('serverWindowLabel').hidden=client
+ $('serverWindowLabel').hidden=client||cumulative
  const both=side==='both',peak=k==='kv_cache_usage_perc',mean=k==='mean_transfer_ms'
  const ratio=k.endsWith('_ratio'),length=k==='spec_acceptance_length'
  $('scope').hidden=client||both||!points[side].some(p=>Object.values(p.dp).some(v=>Number.isFinite(v[keyFor(k)])))
@@ -1368,6 +1399,12 @@ function trend(){
   pressed(b,b.dataset.key===k)
  }
  if(k==='inflight')return drawConcurrency()
+ if(client&&cumulative){
+  $('basis').textContent='累计成功请求数 ÷ 已过压测时间'
+  $('hint').textContent='窗口只控制取点间隔。每个点包含截至该时刻完成的请求，末点使用实际总时长。缩放不重置累计起点。'
+  plot('chart',[cumulativeClient(rows,ctx.clientSeconds,+$('windowSize').value)],['客户端'])
+  return
+ }
  if(client){
   $('basis').textContent='按请求完成时间统计'
   $('hint').textContent='悬停查看窗口读数，末窗按实际时长折算。'
@@ -1376,21 +1413,25 @@ function trend(){
   plot('chart',[a.map((v,i)=>[i*w+Math.min(w,duration-i*w)/2,v/Math.min(w,duration-i*w),i*w+"–"+Number(Math.min(duration,(i+1)*w).toFixed(3))+" s"])])
   return
  }
- const key=({prompt:'prompt_tps',output:'generation_tps'})[k]||k
+ const key=keyFor(k)
  const basis=ratio?'区间命中或接收占比 · %':length?'平均接收长度 · tokens':peak?'各 DP 最大值':mean?'按传输次数加权平均':k.startsWith('num_')?'采样时刻请求数':'采样区间平均速率'
  $('basis').textContent=(both?'P 与 D 分别汇总':names[side])+' · '+(!both&&scope==='ranks'&&(peak||mean||ratio||length)?'各 DP 独立读数':basis)
  $('hint').textContent=({local_hit_ratio:'本地 Prefix Cache 命中 token 数 ÷ 本地查询 token 数。',external_hit_ratio:'外部 Prefix Cache 命中 token 数 ÷ 外部查询 token 数。无查询时留空，两层命中率不能相加。',spec_acceptance_ratio:'接收的草稿 token 数 ÷ 提出的草稿 token 数。未上报或没有草稿时留空。',spec_acceptance_length:'每轮平均接收长度 = 1 + 接收的草稿 token 数 ÷ 草稿轮数，包含奖励 token。',computed_tps:'每秒由本端计算的输入 token 数。缺少分来源计数时，用输入量减去缓存命中量估算。',num_requests_running:'Running 为正在执行的请求数。',num_requests_waiting:'Waiting 为正在排队的请求数。',kv_cache_usage_perc:'KV 使用率按百分比显示。',mean_transfer_ms:'没有传输事件的区间不计算平均耗时。'})[k]||'服务端计数器按实际采样间隔折算。'
  $('hint').textContent+=' 服务端时间轴 '+duration.toFixed(1)+' s'+(ctx.clientSeconds?'，客户端压测 '+ctx.clientSeconds.toFixed(1)+' s。':'。')
  const reading=v=>ratio&&Number.isFinite(v)?v*100:v
- const w=+serverWindow.value
+ const w=cumulative?0:+serverWindow.value
  const rate=key.endsWith('_tps')||key==='qps'||key==='transfer_bytes_per_s'
  const interval=rate||ratio||length||mean
- const lineFor=(data,get)=>serverLine(data,p=>reading(get(p)),w,rate,interval)
+ const lineFor=(data,get,rank)=>cumulative?cumulativeServer(data,get,rank):serverLine(data,p=>reading(get(p)),w,rate,interval)
  if(interval&&(both?available:[side]).some(r=>points[r].some(p=>p.bridge)))
   $('hint').textContent+=' 跨周期按两次实测计数差计算，悬停可查看原始区间。估算表示采样身份或精确时长未核实。'
  if(w){
   $('basis').textContent=(both?'P 与 D 分别汇总':names[side])+' · '+w+' 秒窗口 · '+(rate?'按采样时长加权':'有效采样点均值')
   $('hint').textContent+=(rate?' 速率按采样区间中点归窗。':' 每个窗口对有效读数取算术平均。')+' 原始采样间隔约 '+step+' 秒。'
+ }
+ if(cumulative){
+  $('basis').textContent='各节点自首次采样起的累计完成数 ÷ 累计采样时长'
+  $('hint').textContent='包含压测前后的空闲时间。缩放不重置起点，计数器重置或缺少有效增量时停止累计。P、D 分别计数，不相加。'
  }
  const lines=[],labels=[],colors=[]
  if(both||scope==='total'||$('scope').hidden){
@@ -1428,7 +1469,8 @@ function trend(){
    }
    $('rankLegend').append(btn)
    if(!visible)return
-   lines.push(lineFor(data,p=>p.dp[rank]?.[key]))
+   const source=cumulative&&multi(side)?data.filter(p=>rank.startsWith(p.target+'/')):data
+   lines.push(lineFor(source,p=>p.dp[rank]?.[key],rank))
    labels.push(side+' · DP '+rank);colors.push(color)
   })
  }
@@ -1436,6 +1478,7 @@ function trend(){
  plot('chart',lines,labels,colors,both)
 }
 menu('series',metrics,trend)
+if(ctx.previewCumulative)$('series').value='cumulative_qps'
 $('windowSize').onchange=trend
 serverWindow.onchange=trend
 for(const [key,label] of Object.entries(metrics)){
