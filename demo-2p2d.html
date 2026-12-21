@@ -318,7 +318,99 @@ summary{color:#087664}details{border-top:1px solid #e6edef;padding-top:12px}
 .latency-cards article{padding:16px}.latency-cards b{font-size:clamp(15px,1.35vw,19px)}
 .latency-cards article>div>div+div{padding-left:9px}}
 #itl .sub{flex-wrap:wrap;gap:12px}#itl rect:hover{opacity:.72}
-<header><div class="top"><div class="logo"><i></i>BenchVision　<small>Benchmark Report</small></div><span class="tag">2P2D · 模拟　/　本机模拟</span></div></header><main><div class="row hero"><div><div class="over">2025.01.01　 /　 SINGLE RUN　 /　 CAPTURE-8E7856A0D5AD4F2EB2C12DC81285A560</div><h1>PD 分离 · demo-model <span class="label">2P2D · 模拟</span></h1></div><button id="csv" class="outline">↓　导出 1,200 条请求</button></div><div class="deployment"><div><small>部署形态</small><strong>2P2D · 模拟</strong></div><div><small>P · Prefill</small><strong>模拟进程</strong></div><div><small>D · Decode</small><strong>模拟进程</strong></div><div><small>并发上限</small><strong>96</strong></div><div><small>目标 Request Rate</small><strong>20 req/s</strong></div></div><div class="jump"><a href="#tokens">请求与吞吐趋势 ↓</a><a href="#itl">ITL 分布 ↓</a><a href="#lengths">长度分布 ↓</a><a href="#loads">DP 负载均衡分析 ↓</a><a href="#ep">EP 负载均衡分析 ↓</a><a href="#kv">KV 传输 ↓</a><a href="#npu">NPU 采样 ↓</a><a href="#requests">逐请求明细 ↓</a><a href="#allmetrics">全部原始指标 ↓</a><a href="#replay">复现配置 ↓</a></div><div class="grid"><article class="kpi">吞吐 · QPS<b>19.624</b><small>实测完成请求数 / 秒</small></article><article class="kpi">成功请求<b>1,200</b><small>总用时 61.151 s</small></article><article class="kpi">输入 TPS<b>21,867.452</b><small>1,337,215 tokens</small></article><article class="kpi">输出 TPS<b>1,121.831</b><small>68,601 tokens</small></article></div><div class="latency-cards"><article><strong>TTFT · 首 Token 延迟</strong><small>ms</small><div><div><small>平均</small><b>140.29</b></div><div><small>P50</small><b>122.89</b></div><div><small>P90</small><b>233.36</b></div></div></article><article><strong>TPOT · 每输出 Token 耗时</strong><small>ms</small><div><div><small>平均</small><b>13.62</b></div><div><small>P50</small><b>13.56</b></div><div><small>P90</small><b>16.38</b></div></div></article><article><strong>ITL · 流式输出间隔</strong><small>ms</small><div><div><small>平均</small><b>28.875</b></div><div><small>P50</small><b>21.652</b></div><div><small>P90</small><b>58.832</b></div></div></article><article id="cache-summary"><strong>Prefix Cache · 投机解码</strong><small>% / tokens</small><div><div title="命中 605,473.0 ÷ 查询 1,337,215.0 tokens"><small>P · 本地命中率</small><b>45.28%</b></div><div title="命中 108,793.0 ÷ 查询 731,742.0 tokens"><small>P · 外部命中率</small><b>14.87%</b></div><div title="1 + 接收草稿 37,869.0 tokens ÷ 22,468.0 轮"><small>D · 平均接收长度</small><b>2.685</b></div></div></article></div><section class="card" id="tokens">
+<header><div class="top"><div class="logo"><i></i>BenchVision　<small>Benchmark Report</small></div><span class="tag">2P2D · 模拟　/　本机模拟</span></div></header><main><div class="row hero"><div><div class="over">2025.01.01　 /　 SINGLE RUN　 /　 capture-8e7856a0d5ad4f2eb2c12dc81285a560<button type="button" id="copy-run-id" title="复制后可在 Hub 搜索" aria-live="polite">复制 Run ID</button>
+<style>
+#copy-run-id{display:inline-flex;align-items:center;gap:5px;background:#e5f5ef;color:#006b59;border:0;border-radius:6px;padding:5px 9px;margin:3px 0 3px 10px;font:600 12px/1.4 system-ui;letter-spacing:normal;cursor:pointer;vertical-align:middle}
+#copy-run-id:hover{background:#ccece1}
+#copy-run-id:before{content:"";width:8px;height:10px;border:1px solid currentColor;border-radius:2px;box-shadow:-2px -2px #e5f5ef,-3px -3px currentColor;margin:2px 2px 0 3px}
+.hero .over{overflow-wrap:anywhere}
+@media print{#copy-run-id{display:none}}
+[hidden]{display:none!important}h1,pre{overflow-wrap:anywhere;white-space:pre-wrap}.deployment{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}#loads .S{--ink:#008a73}[role=tabpanel]{margin-top:14px}
+    [role=tabpanel] [hidden]{display:none!important}
+    [role=tabpanel] .pair.single{grid-template-columns:minmax(0,1fr)}
+    [data-node]{min-width:0}[data-node=D] .bin i{background:#617698}
+    .specs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:16px 0}
+    .spec{background:#f5f8f9;border-radius:10px;padding:16px 18px;min-width:0}
+    .spec h3{margin:0 0 12px;color:#086f60;font-size:15px}
+    .spec dl{display:grid;grid-template-columns:max-content minmax(0,1fr);margin:0;gap:8px 12px;font-size:13px}
+    .spec dt{color:#627781}.spec dd{margin:0;text-align:right;overflow-wrap:anywhere;white-space:pre-line;font-weight:500}
+    #replay details .spec dd{text-align:left}#replay details details{margin-left:18px}
+    .snapshot-row{margin:14px 0 5px}#scriptsZip{padding:7px 12px;border-radius:6px;text-decoration:none}
+    #scriptsZip,.copy-launch{background:#e5f5ef;color:#006b59;font-size:13px;font-weight:600}
+    .copy-launch:hover{background:#ccece1}
+    #env-diff h3{margin:18px 0 3px;color:#086f60}
+    #env-diff table{margin-top:8px;min-width:580px}
+    #env-diff td,#env-diff th{text-align:left;white-space:normal;overflow-wrap:anywhere}
+    #env-diff td:first-child{width:31%;font-family:monospace}
+    #env-diff td:nth-child(2){width:12%;color:#086f60}
+    #env-diff td:nth-child(3),#env-diff td:nth-child(4){width:22%}
+    #env-diff td:nth-child(4){font-weight:600;background:#f2faf8}
+    #replay pre{white-space:pre-wrap;overflow-wrap:anywhere}
+    @media(max-width:1020px){.specs{grid-template-columns:1fr}}
+    #balanceSummary{display:flex;flex-wrap:wrap;gap:14px;margin:14px 0}
+    #loads .P{--ink:#008a73}#loads .D{--ink:#617698}
+    .balanceCard{flex:1 1 290px;border-left:4px solid var(--ink);padding:12px 16px;background:#f5f8f9;border-radius:5px}
+    .balanceCard strong,.balanceCard b{color:var(--ink)}.balanceCard b{margin-left:18px}
+    .balanceCard span{display:block;margin-top:5px;font-size:13px}
+    #balancePlot{display:flex;height:180px;margin:34px 0 44px;background:repeating-linear-gradient(to top,#e3eaee 0 1px,transparent 1px 25%)}
+    .dpGroup{position:relative;display:flex;flex:1;justify-content:center;gap:4%;padding:0 5px}
+    .dpName{position:absolute;bottom:-30px;font-size:13px}
+    .dpSlot{position:relative;width:46%;max-width:98px;display:flex;align-items:end}
+    .dpColumn{position:relative;background:var(--ink);width:100%;border-radius:5px 5px 0 0}
+    .dpColumn span{position:absolute;bottom:100%;width:100%;text-align:center;font-size:12px;white-space:nowrap;color:var(--ink);font-weight:600}
+    .dpSlot:hover .dpColumn{opacity:.8}
+    #tokens [hidden]{display:none!important}
+    #tokens .switch,#rankLegend{flex-wrap:wrap}
+    #tokens #tabs{margin:14px 0 10px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+    @media(min-width:960px){#tokens #tabs{grid-template-columns:repeat(6,minmax(0,1fr))}}
+    #tokens #tabs button{white-space:nowrap}
+    @media(max-width:540px){#tokens #tabs{grid-template-columns:repeat(3,1fr)}#tokens #tabs button{font-size:12px;padding:6px 1px}}
+    #tokens button{padding:6px 9px}
+    #rankLegend{display:flex;gap:6px;margin-bottom:6px}
+    #rankLegend button{display:flex;align-items:center;gap:6px;font-size:12px}
+    #rankLegend i{height:3px;width:18px}
+    #rankLegend [aria-pressed=false]{opacity:.5;text-decoration:line-through}
+    .length-bin{cursor:crosshair;outline:none}
+    .length-bin:is(:hover,:focus) rect.bar-fill{opacity:.76;stroke:#143944;stroke-width:2}
+    .length-bin:is(:hover,:focus) .hit{fill:#edf4f5}
+    .roles button{white-space:nowrap}.roles button:focus-visible{outline:2px solid #09816d}
+    @media(max-width:540px){.roles button{font-size:12px;padding:7px 8px}}
+    </style>
+<script>
+(()=>{
+ const button=document.getElementById('copy-run-id')
+ const id=document.querySelector('meta[name="benchvision-run-id"]')?.content.trim() ||
+          button.previousSibling.textContent.split('/').pop().trim()
+ if(!id){button.remove();return}
+ let timer
+ button.onclick=async()=>{
+  let copied=false
+  try{await navigator.clipboard.writeText(id);copied=true}catch{
+   const field=document.createElement('textarea')
+   field.value=id
+   field.readOnly=true
+   field.style.cssText='position:fixed;top:0;left:0;opacity:0'
+   document.body.append(field)
+   field.select()
+   try{copied=document.execCommand('copy')}catch{}
+   field.remove()
+   button.focus({preventScroll:true})
+  }
+  clearTimeout(timer)
+  button.textContent=copied?'已复制':'请手动复制'
+  if(!copied){
+   const input=document.createElement('input')
+   input.value=id
+   input.readOnly=true
+   input.setAttribute('aria-label','Run ID')
+   input.onblur=()=>input.remove()
+   button.after(input)
+   input.select()
+  }
+  timer=setTimeout(()=>button.textContent='复制 Run ID',2000)
+ }
+})()
+</script></div><h1>PD 分离 · demo-model <span class="label">2P2D · 模拟</span></h1></div><button id="csv" class="outline">↓　导出 1,200 条请求</button></div><div class="deployment"><div><small>部署形态</small><strong>2P2D · 模拟</strong></div><div><small>P · Prefill</small><strong>模拟进程</strong></div><div><small>D · Decode</small><strong>模拟进程</strong></div><div><small>并发上限</small><strong>96</strong></div><div><small>目标 Request Rate</small><strong>20 req/s</strong></div></div><div class="jump"><a href="#tokens">请求与吞吐趋势 ↓</a><a href="#itl">ITL 分布 ↓</a><a href="#lengths">长度分布 ↓</a><a href="#loads">DP 负载均衡分析 ↓</a><a href="#ep">EP 负载均衡分析 ↓</a><a href="#kv">KV 传输 ↓</a><a href="#npu">NPU 采样 ↓</a><a href="#requests">逐请求明细 ↓</a><a href="#allmetrics">全部原始指标 ↓</a><a href="#replay">复现配置 ↓</a></div><div class="grid"><article class="kpi">吞吐 · QPS<b>19.624</b><small>实测完成请求数 / 秒</small></article><article class="kpi">成功请求<b>1,200</b><small>总用时 61.151 s</small></article><article class="kpi">输入 TPS<b>21,867.452</b><small>1,337,215 tokens</small></article><article class="kpi">输出 TPS<b>1,121.831</b><small>68,601 tokens</small></article></div><div class="latency-cards"><article><strong>TTFT · 首 Token 延迟</strong><small>ms</small><div><div><small>平均</small><b>140.29</b></div><div><small>P50</small><b>122.89</b></div><div><small>P90</small><b>233.36</b></div></div></article><article><strong>TPOT · 每输出 Token 耗时</strong><small>ms</small><div><div><small>平均</small><b>13.62</b></div><div><small>P50</small><b>13.56</b></div><div><small>P90</small><b>16.38</b></div></div></article><article><strong>ITL · 流式输出间隔</strong><small>ms</small><div><div><small>平均</small><b>28.875</b></div><div><small>P50</small><b>21.652</b></div><div><small>P90</small><b>58.832</b></div></div></article><article id="cache-summary"><strong>Prefix Cache · 投机解码</strong><small>% / tokens</small><div><div title="命中 605,473.0 ÷ 查询 1,337,215.0 tokens"><small>P · 本地命中率</small><b>45.28%</b></div><div title="命中 108,793.0 ÷ 查询 731,742.0 tokens"><small>P · 外部命中率</small><b>14.87%</b></div><div title="1 + 接收草稿 37,869.0 tokens ÷ 22,468.0 轮"><small>D · 平均接收长度</small><b>2.685</b></div></div></article></div><section class="card" id="tokens">
     <div class="row"><h2>请求与吞吐趋势</h2><div class="switch" id="source">
     <button data-side="client">客户端</button><button data-side="P">P · Prefill</button><button data-side="D">D · Decode</button><button data-side="both">双端对比</button></div></div>
     <div class="switch" id="tabs"></div><select id="series" aria-label="趋势指标"></select>
@@ -473,7 +565,7 @@ bvd capture \
     --d http://d0.example.org:25421 \
     --d http://d1.example.org:25421 \
     --result result.json \
-    -- bash benchmark.sh</pre></div><p>未采集到实际压测进程的 argv。仅展示已有记录，不从脚本或结果参数推算。</p></details><div class="row snapshot-row"><strong>脚本快照 · 1 个文件</strong><a id="scriptsZip" download="scripts-capture-8e7856a0d5ad4f2eb2c12dc81285a560.zip" href="data:application/zip;base64,UEsDBBQAAAAIALyhlV2t3kOlJAEAAJoBAAAKAAAAY2FwdHVyZS5zaFNW1C8tLtJPyszTT80rU0hKLM7gUlZwSs1LzgjLLM7Mz1MoM9Az0zM0Vji0XeHphI5nHROeL9n1ZF83iJ9UlqKQnFhQUlqUqvBy94wX65Y8W9//fPmkl+3tzxZsf7Kj4dmahSB1T3a3Ptk3+2l/04uG5vd7el7OaXjZ0PSytffZnDVP52x4tmLh03ndjxsa/QJCgWSZj4+vgmNxcmpeisLTST0Kvvn5ecmJ2akKzzs7gBoeNzRxFaeWKOimluYrFGQWpKYlZuZwpVakJqM4J4ZLQUFXt0Aho6SkwEpfv8BAL7UiMbcgJ1UvvyjdysjUxNAQQ40hTjUpMDUpGOYYYarBMAeupii1uDSnRAFC6WUVA4MXIgEOeIUkULDnJhZl6wFjAQBQSwECFAMUAAAACAC8oZVdrd5DpSQBAACaAQAACgAAAAAAAAAAAAAAgAEAAAAAY2FwdHVyZS5zaFBLBQYAAAAAAQABADgAAABMAQAAAAA=">下载脚本 ZIP</a></div><small>仅包含本轮采集到的脚本，不含运行依赖、模型和服务状态文件。</small><details><summary>查看脚本快照</summary><details><summary>capture.sh</summary><pre>#!/usr/bin/env bash
+    -- bash benchmark.sh</pre></div><p>未采集到实际压测进程的 argv。仅展示已有记录，不从脚本或结果参数推算。</p></details><div class="row snapshot-row"><strong>脚本快照 · 1 个文件</strong><a id="scriptsZip" download="scripts-capture-8e7856a0d5ad4f2eb2c12dc81285a560.zip" href="data:application/zip;base64,UEsDBBQAAAAIAMWzlV2t3kOlJAEAAJoBAAAKAAAAY2FwdHVyZS5zaFNW1C8tLtJPyszTT80rU0hKLM7gUlZwSs1LzgjLLM7Mz1MoM9Az0zM0Vji0XeHphI5nHROeL9n1ZF83iJ9UlqKQnFhQUlqUqvBy94wX65Y8W9//fPmkl+3tzxZsf7Kj4dmahSB1T3a3Ptk3+2l/04uG5vd7el7OaXjZ0PSytffZnDVP52x4tmLh03ndjxsa/QJCgWSZj4+vgmNxcmpeisLTST0Kvvn5ecmJ2akKzzs7gBoeNzRxFaeWKOimluYrFGQWpKYlZuZwpVakJqM4J4ZLQUFXt0Aho6SkwEpfv8BAL7UiMbcgJ1UvvyjdysjUxNAQQ40hTjUpMDUpGOYYYarBMAeupii1uDSnRAFC6WUVA4MXIgEOeIUkULDnJhZl6wFjAQBQSwECFAMUAAAACADFs5Vdrd5DpSQBAACaAQAACgAAAAAAAAAAAAAAgAEAAAAAY2FwdHVyZS5zaFBLBQYAAAAAAQABADgAAABMAQAAAAA=">下载脚本 ZIP</a></div><small>仅包含本轮采集到的脚本，不含运行依赖、模型和服务状态文件。</small><details><summary>查看脚本快照</summary><details><summary>capture.sh</summary><pre>#!/usr/bin/env bash
 # BenchVision v0.6.13 · 合成示例 · bvd capture 默认每秒采样一次 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。
 set -euo pipefail
 exec bvd capture \
