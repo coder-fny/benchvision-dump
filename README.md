@@ -61,7 +61,7 @@ TPOT 优先使用客户端提供的各项统计值，缺失的分位数从逐请
 服务端和压测端使用不同环境时，两边分别安装。已经运行的服务需要重启才能加载插件。
 
 ```bash
-curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.13/install.sh?rev=4' | bash
+curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.13/install.sh?rev=5' | bash
 ```
 
 在 vLLM 所用的 Python 环境中执行。脚本默认使用 `python3`，下载并校验 WHL，再调用 `bvd status` 初始化环境基线。首次安装请在设置服务专用变量前执行，重新安装会保留已有基线。之后照常执行 `bash serve.sh`。离线安装可将两个附件下载到本地后执行 `bash install.sh ./benchvision_dump-0.6.13-py3-none-any.whl`。
@@ -111,6 +111,8 @@ bvd hub
 **找回访问地址**　忘了 Hub 的访问地址？再次运行 `bvd hub`，命令会显示已运行的 Hub 地址并退出，原服务和数据目录保持不变。若其他程序占用了端口，可用 `bvd hub --port 0` 自动选择空闲端口。
 
 Hub 默认读取 `~/.benchmark_vision/reports`，也可在「同步目录」添加其他路径。按运行编码去重，用表头筛选和自定义列找到可比的报告，再勾选 2 至 4 份查看性能和复现配置差异。索引和手动导入的副本保存在本机，默认位于 `~/.benchmark_vision/hub`。
+
+点击报告行的星标即可收藏。**「我的收藏」也显示已归档的报告**。同一运行编码有多个副本时，默认显示最近修改的已收藏文件。
 
 [查看 Hub 界面预览](https://coder-fny.github.io/benchvision-dump/hub.html?v=0.6.13) · [启动、筛选和旧库迁移说明](docs/hub.md)
 

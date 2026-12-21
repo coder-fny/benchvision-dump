@@ -21,7 +21,7 @@
 需要 Python 3.9 或更高版本。BenchVision 运行时只使用 Python 标准库。升级已有安装也可使用下面的命令。
 
 ```bash
-curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.13/install.sh?rev=4' | bash
+curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.13/install.sh?rev=5' | bash
 ```
 
 在 vLLM 所用的 Python 环境中执行。脚本默认使用 `python3`，下载并校验 WHL，再调用 `bvd status` 初始化环境基线。首次安装请在设置服务专用变量前执行，重新安装会保留已有基线。之后照常执行 `bash serve.sh`。离线安装可将两个附件下载到本地后执行 `bash install.sh ./benchvision_dump-0.6.13-py3-none-any.whl`。
@@ -34,7 +34,7 @@ curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6
 
 ## 启动 Hub
 
-安装后执行 `bvd hub`，在浏览器中打开 [本机报告库](http://127.0.0.1:8719/)。仅需管理报告时无需安装 vLLM。详见 [Hub 使用指南](hub.md)。
+安装后执行 `bvd hub`，在浏览器中打开 [本机报告库](http://127.0.0.1:8719/)。仅需管理报告时无需安装 vLLM。「我的收藏」包含已归档报告，并按运行编码显示最新的已收藏副本。详见 [Hub 使用指南](hub.md#收藏与归档)。
 
 重复执行 `bvd hub` 可查看已有服务地址。如果首次启动指定了端口，例如 `bvd hub --port 8720`，再次执行时也要指定同一端口。其他程序占用端口时，可用 `bvd hub --port 0` 自动选择空闲端口。
 

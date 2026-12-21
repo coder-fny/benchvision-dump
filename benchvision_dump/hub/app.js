@@ -16,8 +16,10 @@ function changeMode(){
 let catalog=[]
 let categories=[],category='*'
 const categoryName=r=>categories.find(c=>c.id===r.category)?.name||'未分类'
-const archiveRows=()=>unique()?[...copies.values()].map(files=>files.find(f=>f.archived)).filter(Boolean):rows.filter(r=>r.archived)
-const currentRows=()=>view==='已归档'?archiveRows():catalog
+// Match the saved file state before choosing the newest copy of each run.
+const markedRows=key=>unique()?[...copies.values()].map(files=>files.find(f=>f[key])).filter(Boolean):rows.filter(r=>r[key])
+const archiveRows=()=>markedRows('archived')
+const currentRows=(v=view)=>v==='已归档'?archiveRows():v==='我的收藏'?markedRows('star'):catalog
 function classify(r,files){
  const text=files.map(f=>[f.name,f.focus,f.source,f.local_path].join(' ')).join(' ').toLowerCase()
  const n=number(r.n)
@@ -79,13 +81,13 @@ function moveReports(ids){
 }
 function rebuildCatalog(){
  catalog=unique()?[...copies.values()].map(files=>files[0]):rows
+ const candidates=currentRows()
+ const selectedByCode=new Map(candidates.map(r=>[r.code,r]))
  for(const id of [...chosen]){
   const r=lookup(id)
-  if(!r||(view==='已归档')!==!!r.archived)chosen.delete(id)
-  else if(unique()&&copies.get(r.code).find(f=>!!f.archived===!!r.archived)!==r){
-   chosen.delete(id)
-   chosen.add(copies.get(r.code).find(f=>!!f.archived===!!r.archived).id)
-  }
+  const match=r&&(unique()?selectedByCode.get(r.code):r)
+  if(!match||(view==='我的收藏'?!match.star:(view==='已归档')!==!!match.archived))chosen.delete(id)
+  else if(match!==r){chosen.delete(id);chosen.add(match.id)}
  }
  by('model').innerHTML=options(currentRows().map(model),by('model').value,'全部模型')
 }
@@ -432,13 +434,13 @@ async function post(url,body,headers={}){
  return res.json()
 }
 async function save(id,change){
- try{await post('/save',JSON.stringify({id,...change}));Object.assign(lookup(id),change);modal.close();draw();return true}catch(e){alert(e.message)}
+ try{await post('/save',JSON.stringify({id,...change}));Object.assign(lookup(id),change);modal.close();rebuildCatalog();draw();return true}catch(e){alert(e.message)}
 }
 function go(v){if((view==='已归档')!==(v==='已归档'))chosen.clear();view=v;category='*';by('mode').value=localStorage.getItem('hub-mode')==='all'?'all':'unique';rebuildCatalog();document.body.classList.remove('open');reset()}
 function reset(){filter={};conditions={};by('model').value=by('q').value='';page=1;draw()}
-const inView=(r,v)=>v==='已归档'?r.archived&&(category==='*'||category===(r.category||'')):!r.archived&&(v==='全部报告'||v==='我的收藏'&&r.star||v==='含 EP 图表'&&r.ep||v===r.group)
+const inView=(r,v)=>v==='我的收藏'?!!r.star:v==='已归档'?r.archived&&(category==='*'||category===(r.category||'')):!r.archived&&(v==='全部报告'||v==='含 EP 图表'&&r.ep||v===r.group)
 function nav(v,k){
- const n=v==='已归档'?archiveRows().length:catalog.filter(r=>inView(r,v)).length
+ const n=v==='已归档'?archiveRows().length:currentRows(v).filter(r=>inView(r,v)).length
  return '<button class="'+(view===v?'active':'')+'" onclick="go(\''+v+'\')">'+icon(k)+label(v)+'<small>'+n+'</small></button>'
 }
 function draw(){
@@ -629,7 +631,7 @@ async function saveDirs(){
  }catch(e){by('dirError').textContent=e.message}finally{btn.disabled=false;btn.textContent='保存并同步'}
 }
 function help(){
- show('使用说明','<p>点击报告名称编辑备注和标签，点击 ↗ 打开完整报告。勾选 2 至 4 份可跨页对比。勾选报告后点击「归档到分类」，或在「已归档」中点击分类标签移动报告。归档保留原文件。</p><p>默认按运行编码去重，缺少标准编码的报告按 SHA-256 去重。每个编码只展示文件修改时间最新的版本，再按筛选条件展示。点击报告名称查看各版本，切换到「全部文件」可分别管理收藏、备注和归档。</p><button class="accent" onclick="modal.close();folders()">设置同步目录</button>')
+ show('使用说明','<p>我的收藏包含已归档报告，去重时展示同一编码中最新的已收藏文件。点击报告名称编辑备注和标签，点击 ↗ 打开完整报告。勾选 2 至 4 份可跨页对比。勾选报告后点击「归档到分类」，或在「已归档」中点击分类标签移动报告。归档保留原文件。</p><p>默认按运行编码去重，缺少标准编码的报告按 SHA-256 去重。每个编码只展示文件修改时间最新的版本，再按筛选条件展示。点击报告名称查看各版本，切换到「全部文件」可分别管理收藏、备注和归档。</p><button class="accent" onclick="modal.close();folders()">设置同步目录</button>')
 }
 function exportRows(selected=false){
  const keys=[['name','原文件'],['title','显示名称'],['archiveCategory','归档分类'],['group','类别'],['strategy','并行策略'],['model','模型'],['testTime','测试时间'],['stage','测试类型'],['reason','识别依据'],['code','报告编码'],['files','同编码文件数'],['run','运行标识'],...fields,['tags','标签'],['note','备注'],['source','来源']]
