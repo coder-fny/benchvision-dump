@@ -8,7 +8,14 @@
 <div class="row title"><h1 id="title"></h1><span id="count"></span><div class="grow"></div><button class="btn" onclick="exportRows()"><b data-icon="ArrowDownToLine"></b>导出清单</button><button class="btn green" onclick="by('files').click()"><b data-icon="Plus"></b>导入报告</button><input hidden id="files" type="file" accept=".html" multiple></div>
 <div id="focusBar" class="row"></div><div id="overview"></div>
 <div class="paper"><div class="row tools"><label class="search"><b data-icon="Search"></b><input type="search" id="q" placeholder="搜索报告名称、模型、标签或报告编码"><kbd>/</kbd></label>
-<select id="mode" aria-label="去重模式" onchange="changeMode()"><option value="unique">按编码去重</option><option value="all">全部文件</option></select><select hidden id="model" aria-label="模型"></select><button class="btn" id="filter" onclick="filters()"><b data-icon="SlidersHorizontal"></b>更多筛选</button><button class="btn" id="columns" onclick="configureColumns()">显示列</button>
+<select id="mode" aria-label="去重模式" onchange="changeMode()"><option value="unique">按编码去重</option><option value="all">全部文件</option></select><select hidden id="model" aria-label="模型"></select><button class="btn" id="tagButton" popovertarget="tagMenu"><b data-icon="Tags"></b><span id="tagLabel">标签</span><b data-icon="ChevronDown"></b></button>
+<div id="tagMenu" popover>
+<div class="row"><strong>标签筛选</strong><div class="grow"></div><button id="clearTags">清空标签</button></div>
+<select id="tagMatch" aria-label="标签匹配方式"><option value="any">匹配任一标签</option><option value="all">匹配全部标签</option></select>
+<div id="tagOptions"></div>
+<small>数量按当前范围及其他筛选条件统计</small>
+</div>
+<button class="btn" id="filter" onclick="filters()"><b data-icon="SlidersHorizontal"></b>更多筛选</button><button class="btn" id="columns" onclick="configureColumns()">显示列</button>
 <div class="grow"></div><button class="btn" id="compare" onclick="compare()"></button></div>
 <div id="chips"></div>
 <div class="scroll"><table><thead id="head"></thead><tbody id="list"></tbody></table></div>

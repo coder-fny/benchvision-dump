@@ -103,7 +103,8 @@ function versions(r){
  ${files.map(f=>`<div><span>${f.id===r.id?'当前 · ':''}${f.archived?'已归档 · ':''}${(f.size/1024**2).toFixed(2)} MiB · ${new Date(f.mtime*1000).toLocaleString('zh-CN')}</span>
  <a href="/open/${f.id}" target="_blank" rel="noopener">打开 ↗</a> <a href="/download/${f.id}">下载</a><br>${esc(f.local_path)}</div>`).join('')}</details>`:''}`
 }
-function title(r){
+const title=r=>r.title||r.name
+function comparisonTitle(r){
  if(r.title)return r.title
  const match=r.name.match(/^(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})_.*_N(\d+)_.*_([a-f0-9]{8}|[a-f0-9]{12}|[a-f0-9]{32})\.html$/i)
  if(match){
@@ -157,6 +158,94 @@ function paramTag(v,scope,interactive){
  const key=scope+'_'+(part[1]||part[2]),active=filter[key]===v
  return '<button class="param" data-axis="'+key+'" aria-pressed="'+active+'" title="'+(active?'取消筛选':'筛选')+' · '+scopes[scope]+' '+v+'">'+v+'</button>'
 }
+let openBadge=null,hideTimer
+function closeStrategy(){
+ clearTimeout(hideTimer)
+ if(!openBadge)return
+ openBadge.setAttribute('aria-expanded','false')
+ openBadge.nextElementSibling.hidden=true
+ openBadge=null
+}
+function showStrategy(button){
+ clearTimeout(hideTimer)
+ if(button===openBadge)return
+ closeStrategy()
+ openBadge=button
+ const tip=button.nextElementSibling
+ button.setAttribute('aria-expanded','true')
+ tip.hidden=false
+ const rect=button.getBoundingClientRect()
+ const left=Math.min(innerWidth-tip.offsetWidth-10,rect.left+rect.width/2-tip.offsetWidth/2)
+ tip.style.left=Math.max(10,left)+'px'
+ const below=rect.bottom+5
+ tip.style.top=(below+tip.offsetHeight<=innerHeight-10?below:Math.max(10,rect.top-tip.offsetHeight-5))+'px'
+}
+const reportList=by('list')
+for(const event of ['pointerover','focusin','click'])reportList.addEventListener(event,e=>{
+ const wrap=e.target.closest('.deployWrap')
+ if(wrap)showStrategy(wrap.firstElementChild)
+})
+for(const event of ['pointerout','focusout'])reportList.addEventListener(event,e=>{
+ const wrap=e.target.closest('.deployWrap')
+ if(!wrap||wrap.contains(e.relatedTarget)||wrap.firstElementChild!==openBadge)return
+ clearTimeout(hideTimer)
+ hideTimer=setTimeout(closeStrategy,160)
+})
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'&&openBadge){
+  if(openBadge.parentElement.contains(document.activeElement))openBadge.focus()
+  closeStrategy()
+ }
+})
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.deployWrap'))closeStrategy()})
+document.addEventListener('scroll',e=>{if(!openBadge?.nextElementSibling.contains(e.target))closeStrategy()},true)
+window.addEventListener('resize',closeStrategy)
+const selectedTags=new Set()
+const parseTags=text=>new Set((text||'').split(/[,，、;；\n]+/).map(t=>t.trim()).filter(Boolean))
+function reportTags(text){
+ const tags=[...parseTags(text)]
+ return tags.length?'<span class="reportTags">'+tags.map(t=>'<button type="button" data-tag="'+esc(t)+'" aria-pressed="'+selectedTags.has(t)+'">'+esc(t)+'</button>').join('')+'</span>':''
+}
+function filterTags(items){
+ const counts=new Map(),selected=[...selectedTags],all=by('tagMatch').value==='all'
+ const matches=items.filter(r=>{
+  const tags=parseTags(r.tags)
+  for(const tag of tags)counts.set(tag,(counts.get(tag)||0)+1)
+  return !selected.length||(all?selected.every(t=>tags.has(t)):selected.some(t=>tags.has(t)))
+ })
+ for(const t of selected)if(!counts.has(t))counts.set(t,0)
+ const options=[...counts].sort(([a,x],[b,y])=>y-x||a.localeCompare(b,'zh',{numeric:true}))
+ const box=by('tagOptions'),focus=box.contains(document.activeElement)?document.activeElement.value:null
+ by('tagLabel').textContent=selected.length?'标签 · '+selected.length:'标签'
+ by('clearTags').disabled=!selected.length
+ box.innerHTML=options.map(([t,n])=>'<label><input type="checkbox" value="'+esc(t)+'" '+(selectedTags.has(t)?'checked':'')+'><span>'+esc(t)+'</span><small>'+n+'</small></label>').join('')||'<p>当前范围内暂无标签</p>'
+ if(focus)[...box.querySelectorAll('input')].find(el=>el.value===focus)?.focus({preventScroll:true})
+ return matches
+}
+function tagChips(){
+ if(!selectedTags.size)return ''
+ const prefix=selectedTags.size===1?'标签':by('tagMatch').value==='all'?'全部匹配':'任一匹配'
+ return '<span class="tagPrefix">'+prefix+'</span>'+[...selectedTags].map(t=>'<button class="accent" data-tag="'+esc(t)+'">'+esc(t)+icon('X',12)+'</button>').join('')
+}
+function toggleTag(t){
+ if(selectedTags.has(t))selectedTags.delete(t)
+ else selectedTags.add(t)
+ page=1;draw()
+}
+for(const id of ['list','chips'])by(id).addEventListener('click',e=>{
+ const button=e.target.closest('[data-tag]')
+ if(button)toggleTag(button.dataset.tag)
+})
+by('tagOptions').onchange=e=>toggleTag(e.target.value)
+by('tagMatch').onchange=()=>{page=1;draw()}
+by('clearTags').onclick=()=>{selectedTags.clear();page=1;draw()}
+function positionTagMenu(){
+ const menu=by('tagMenu'),rect=by('tagButton').getBoundingClientRect()
+ menu.style.left=Math.max(8,Math.min(rect.left,innerWidth-308))+'px'
+ menu.style.top=Math.max(8,Math.min(rect.bottom+6,innerHeight-menu.offsetHeight-8))+'px'
+}
+by('tagMenu').addEventListener('toggle',e=>{if(e.newState==='open')positionTagMenu()})
+window.addEventListener('resize',positionTagMenu)
 by('list').addEventListener('click',e=>{
  const button=e.target.closest('[data-axis]')
  if(!button)return
@@ -169,17 +258,18 @@ function deployment(r,interactive=false){
  const strategy=r.strategy||'未采集'
  const badge=r.group==='PD分离'&&/^\d+P\d+D$/.test(r.topology)?'<span class="pill c0">'+esc(r.topology)+'</span>':pill(r)
  const configs=strategies(r)
- const shared=configs.length===2&&configs[0].value===configs[1].value
+ const shared=!interactive&&configs.length===2&&configs[0].value===configs[1].value
  const lines=(shared?configs.slice(0,1):configs).map(({role,value})=>{
   const prefix=!shared&&role&&(configs.length>1||r.group==='PD分离')?'<b>'+role+'</b>':''
   const scope=shared||configs.length===1?'any':role
   const tags=value.split(' × ').map(v=>paramTag(v,scope,interactive)).join('')
   return '<span class="parallel">'+prefix+tags+'</span>'
  })
+ if(interactive)return '<span class="deployWrap"><button class="deployment" aria-expanded="false" aria-label="'+esc(r.topology||label(r.group))+'，并行策略 '+esc(strategy)+'">'+badge+'</button><span class="strategyPop" hidden><strong>并行策略</strong><span class="strategies">'+lines.join('')+'</span></span>'
  return '<span class="deployment" title="'+esc(strategy)+'" aria-label="'+esc(strategy)+'">'+badge+'<span class="strategies">'+lines.join('')+'</span></span>'
 
 }
-const defaults=[['title','报告名称 / 模型'],['group','部署 / 并行策略'],['cc','并发'],['rr','RR'],['q','QPS'],['tt','TTFT 均值'],['tp','TPOT P50'],['cache','前缀命中率'],['date','测试时间']]
+const defaults=[['title','报告名称 / 模型'],['group','部署'],['cc','并发'],['rr','RR'],['q','QPS'],['tt','TTFT 均值'],['tp','TPOT P50'],['cache','前缀命中率'],['date','测试时间']]
 const cacheRoles=['P','D','S'],tiers=['local','external']
 const cacheFields=cacheRoles.flatMap(role=>tiers.map(tier=>[role+'_'+tier+'_rate',(role==='S'?'服务端':role)+' · '+(tier==='local'?'本地':'外部')+'前缀命中率']))
 function initCache(r){
@@ -437,13 +527,14 @@ async function save(id,change){
  try{await post('/save',JSON.stringify({id,...change}));Object.assign(lookup(id),change);modal.close();rebuildCatalog();draw();return true}catch(e){alert(e.message)}
 }
 function go(v){if((view==='已归档')!==(v==='已归档'))chosen.clear();view=v;category='*';by('mode').value=localStorage.getItem('hub-mode')==='all'?'all':'unique';rebuildCatalog();document.body.classList.remove('open');reset()}
-function reset(){filter={};conditions={};by('model').value=by('q').value='';page=1;draw()}
+function reset(){selectedTags.clear();by('tagMatch').value='any';filter={};conditions={};by('model').value=by('q').value='';page=1;draw()}
 const inView=(r,v)=>v==='我的收藏'?!!r.star:v==='已归档'?r.archived&&(category==='*'||category===(r.category||'')):!r.archived&&(v==='全部报告'||v==='含 EP 图表'&&r.ep||v===r.group)
 function nav(v,k){
  const n=v==='已归档'?archiveRows().length:currentRows(v).filter(r=>inView(r,v)).length
  return '<button class="'+(view===v?'active':'')+'" onclick="go(\''+v+'\')">'+icon(k)+label(v)+'<small>'+n+'</small></button>'
 }
 function draw(){
+ closeStrategy()
 
 
  by('nav').innerHTML='<p>报告库</p>'+nav('全部报告','Library')+nav('我的收藏','Star')+nav('已归档','Archive')+'<p>分类浏览</p>'+groups.map((g,i)=>catalog.some(r=>r.group===g)?nav(g,['Layers3','Server','Cpu','FlaskConical','Activity','FileText','Server'][i]):'').join('')+'<p>快捷视图</p>'+nav('含 EP 图表','ChartNoAxesCombined')
@@ -452,6 +543,7 @@ function draw(){
  focusBar()
  const terms=by('q').value.toLowerCase().split(/\s+/).filter(Boolean)
  visible=currentRows().filter(r=>inView(r,view)&&(!by('model').value||model(r)===by('model').value)&&matchesFilters(r)&&passesColumns(r)&&terms.every(t=>[r.name,r.run,r.code,r.strategy,r.topology,r.local_path,r.model,r.focus,r.tags,r.title,r.source,r.note,r.condition,r.archived?categoryName(r):''].join(' ').toLowerCase().includes(t)))
+ visible=filterTags(visible)
  const names=new Map()
  for(const r of visible)names.set(title(r),(names.get(title(r))||0)+1)
  const len=visible.length
@@ -460,7 +552,7 @@ function draw(){
 
  by('count').textContent=len+' 份'
  by('overview').innerHTML=[['报告总数',len,'Library','#007e67','#e4f6f1'],['单 P',visible.filter(r=>r.group==='单P').length,'Server','#516dc0','#eef2ff'],['PD 分离',visible.filter(r=>r.group==='PD分离').length,'Layers3','#7a56b4','#f3eefe'],['已收藏',visible.filter(r=>r.star).length,'Star','#d38c1a','#fff5df']].map(([k,n,i,c,b])=>'<div class="metric" style="--ink:'+c+';--bg:'+b+'"><label>'+k+'</label><span>'+icon(i,19)+'</span><strong>'+n+'<small>份</small></strong><div class="bar"><i style="width:'+100*n/(len||1)+'%"></i></div></div>').join('')
- by('chips').innerHTML=conditionChips()+(by('model').value?'<button class="accent" id="clearModel">'+esc(by('model').value)+icon('X',12)+'</button>':'')+Object.entries(filter).map(([k,v])=>'<button class="accent" onclick="delete filter.'+k+';page=1;draw()">'+(k.includes('_')?scopes[k.split('_')[0]]:[...fields,['group','部署类型'],['stage','测试类型'],['family','模型系列'],['topology','部署形态'],['strategy','并行策略'],['date','日期'],['focus','测试关注点']].find(c=>c[0]===k)[1])+' '+esc(v)+icon('X',12)+'</button>').join('')+(Object.keys(conditions).length||Object.keys(filter).length||terms.length||by('model').value?'<button onclick="reset()">清空条件</button>':'')
+ by('chips').innerHTML=tagChips()+conditionChips()+(by('model').value?'<button class="accent" id="clearModel">'+esc(by('model').value)+icon('X',12)+'</button>':'')+Object.entries(filter).map(([k,v])=>'<button class="accent" onclick="delete filter.'+k+';page=1;draw()">'+(k.includes('_')?scopes[k.split('_')[0]]:[...fields,['group','部署类型'],['stage','测试类型'],['family','模型系列'],['topology','部署形态'],['strategy','并行策略'],['date','日期'],['focus','测试关注点']].find(c=>c[0]===k)[1])+' '+esc(v)+icon('X',12)+'</button>').join('')+(selectedTags.size||Object.keys(conditions).length||Object.keys(filter).length||terms.length||by('model').value?'<button onclick="reset()">清空条件</button>':'')
  if(by('clearModel'))by('clearModel').onclick=()=>{by('model').value='';page=1;draw()}
  const val=r=>sort==='title'?title(r):sort==='date'?r.testTime:r[sort]
  visible.sort((a,b)=>{
@@ -474,7 +566,7 @@ function draw(){
  by('head').innerHTML='<tr><th><input type="checkbox" id="selectPage" aria-label="选择本页" title="选择本页"></th>'+keysShown.map(headerCell).join('')+'<th>操作</th></tr>'
  by('list').innerHTML=visible.slice(offset,offset+size).map(r=>{
  const id=r.id,sel=chosen.has(id)
- return '<tr class="'+(sel?'selected':'')+'"><td><input type="checkbox" aria-label="选择报告" '+(sel?'checked':'')+' onchange="choose(\''+id+'\')"></td><td><button class="name" title="'+esc(r.name)+'" onclick="edit(\''+id+'\')">'+esc(title(r))+'</button><span class="sub">'+(!unique()&&r.files>1?'<button class="copies" onclick="edit(\''+id+'\')">'+r.files+' 份文件</button>':'')+(r.archived?'<button class="archiveTag" data-archive="'+id+'">'+esc(categoryName(r))+'</button>':'')+esc(model(r))+(unique()&&names.get(title(r))>1?' · '+esc(r.code.slice(-8)):'')+(r.tags?' · '+esc(r.tags):'')+'</span></td>'+keysShown.slice(1).map(k=>columnCell(r,k)).join('')+'<td><div class="op"><button title="收藏" class="'+(r.star?'gold':'')+'" onclick="save(\''+id+'\',{star:'+!r.star+'})">'+icon('Star',16,r.star?'currentColor':'none')+'</button><a title="打开完整报告" target="_blank" rel="noopener" href="/open/'+id+'">'+icon('ArrowUpRight',18)+'</a><button title="详情与管理" onclick="edit(\''+id+'\')">'+icon('MoreHorizontal')+'</button></div></td></tr>'
+ return '<tr class="'+(sel?'selected':'')+'"><td><input type="checkbox" aria-label="选择报告" '+(sel?'checked':'')+' onchange="choose(\''+id+'\')"></td><td><button class="name" title="'+esc(r.name)+'" onclick="edit(\''+id+'\')">'+esc(title(r))+'</button><span class="sub">'+(!unique()&&r.files>1?'<button class="copies" onclick="edit(\''+id+'\')">'+r.files+' 份文件</button>':'')+(r.archived?'<button class="archiveTag" data-archive="'+id+'">'+esc(categoryName(r))+'</button>':'')+esc(model(r))+(unique()&&names.get(title(r))>1?' · '+esc(r.code.slice(-8)):'')+'</span>'+reportTags(r.tags)+'</td>'+keysShown.slice(1).map(k=>columnCell(r,k)).join('')+'<td><div class="op"><button title="收藏" class="'+(r.star?'gold':'')+'" onclick="save(\''+id+'\',{star:'+!r.star+'})">'+icon('Star',16,r.star?'currentColor':'none')+'</button><a title="打开完整报告" target="_blank" rel="noopener" href="/open/'+id+'">'+icon('ArrowUpRight',18)+'</a><button title="详情与管理" onclick="edit(\''+id+'\')">'+icon('MoreHorizontal')+'</button></div></td></tr>'
  }).join('')||'<tr><td class="empty" colspan="'+(keysShown.length+2)+'">暂无匹配的报告　<button class="accent" onclick="go(\'全部报告\')">查看全部</button></td></tr>'
  const slice=visible.slice(offset,offset+size),selected=slice.filter(r=>chosen.has(r.id))
  by('selectPage').checked=!!slice.length&&selected.length===slice.length
@@ -520,7 +612,7 @@ function apply(){modal.querySelectorAll('[data-field]').forEach(el=>{if(el.value
 async function loadReplay(items){
  const host=by('replayCompare')
  const letters='ABCD'
- const names=items.map((r,i)=>letters[i]+' · '+title(r))
+ const names=items.map((r,i)=>letters[i]+' · '+comparisonTitle(r))
  const base=number(items[0].q)
  const deltas=items.map((r,i)=>{
   const q=number(r.q),pct=(q/base-1)*100
@@ -579,7 +671,7 @@ async function loadReplay(items){
 function compare(){
  const items=[...chosen].map(lookup).filter(Boolean)
  if(items.length<2||items.length>4){toast('请勾选 2 至 4 份报告进行对比');return}
- show('报告对比','<div class="row tabs"><button id="perfTab" class="accent">性能指标</button><button id="reproTab">复现配置差异</button></div><div id="replayCompare" hidden></div><div id="perfCompare"><p>长度单位为 tokens，延迟单位为 ms。ITL 统计连续流式输出之间的间隔，一次输出可能包含多个 token。吞吐平均值取整轮结果，P50 和 P90 按客户端每秒完成量统计。本地与外部命中率各自按本层查询量计算。绿色标出各项最优值，请结合模型、部署和请求长度判断可比性。</p><div class="scroll"><table><tr><th>报告</th>'+items.map(r=>'<th><a target="_blank" rel="noopener" style="white-space:normal" href="/open/'+r.id+'">'+esc(title(r))+icon('ArrowUpRight',14)+'</a><br>'+deployment(r)+'</th>').join('')+'</tr>'+[['model','模型'],...fields].filter(([k])=>!k.endsWith('_rate')||items.some(r=>r[k]!=null)).map(([k,v])=>{
+ show('报告对比','<div class="row tabs"><button id="perfTab" class="accent">性能指标</button><button id="reproTab">复现配置差异</button></div><div id="replayCompare" hidden></div><div id="perfCompare"><p>长度单位为 tokens，延迟单位为 ms。ITL 统计连续流式输出之间的间隔，一次输出可能包含多个 token。吞吐平均值取整轮结果，P50 和 P90 按客户端每秒完成量统计。本地与外部命中率各自按本层查询量计算。绿色标出各项最优值，请结合模型、部署和请求长度判断可比性。</p><div class="scroll"><table><tr><th>报告</th>'+items.map(r=>'<th><a target="_blank" rel="noopener" style="white-space:normal" href="/open/'+r.id+'">'+esc(comparisonTitle(r))+icon('ArrowUpRight',14)+'</a><br>'+deployment(r)+'</th>').join('')+'</tr>'+[['model','模型'],...fields].filter(([k])=>!k.endsWith('_rate')||items.some(r=>r[k]!=null)).map(([k,v])=>{
  const values=items.map(r=>number(r[k])).filter(Number.isFinite)
  const max=Math.max(...values),best=v.endsWith('↓')?Math.min(...values):max
  const score=/[↑↓]/.test(v)
@@ -631,7 +723,7 @@ async function saveDirs(){
  }catch(e){by('dirError').textContent=e.message}finally{btn.disabled=false;btn.textContent='保存并同步'}
 }
 function help(){
- show('使用说明','<p>我的收藏包含已归档报告，去重时展示同一编码中最新的已收藏文件。点击报告名称编辑备注和标签，点击 ↗ 打开完整报告。勾选 2 至 4 份可跨页对比。勾选报告后点击「归档到分类」，或在「已归档」中点击分类标签移动报告。归档保留原文件。</p><p>默认按运行编码去重，缺少标准编码的报告按 SHA-256 去重。每个编码只展示文件修改时间最新的版本，再按筛选条件展示。点击报告名称查看各版本，切换到「全部文件」可分别管理收藏、备注和归档。</p><button class="accent" onclick="modal.close();folders()">设置同步目录</button>')
+ show('使用说明','<p>我的收藏包含已归档报告，去重时展示同一编码中最新的已收藏文件。点击报告名称编辑备注和标签。点击标签可快速筛选，工具栏的「标签」支持任一或全部匹配。点击 ↗ 打开完整报告。勾选 2 至 4 份可跨页对比。勾选报告后点击「归档到分类」，或在「已归档」中点击分类标签移动报告。归档保留原文件。</p><p>默认按运行编码去重，缺少标准编码的报告按 SHA-256 去重。每个编码只展示文件修改时间最新的版本，再按筛选条件展示。点击报告名称查看各版本，切换到「全部文件」可分别管理收藏、备注和归档。</p><button class="accent" onclick="modal.close();folders()">设置同步目录</button>')
 }
 function exportRows(selected=false){
  const keys=[['name','原文件'],['title','显示名称'],['archiveCategory','归档分类'],['group','类别'],['strategy','并行策略'],['model','模型'],['testTime','测试时间'],['stage','测试类型'],['reason','识别依据'],['code','报告编码'],['files','同编码文件数'],['run','运行标识'],...fields,['tags','标签'],['note','备注'],['source','来源']]

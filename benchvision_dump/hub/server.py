@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, unquote, quote
 import subprocess, sys
 from .. import config
+from ..run_id_button import BUTTON as RUN_ID_BUTTON
 
 HOME=Path(__file__).resolve().parent
 LOCK=threading.RLock()
@@ -242,6 +243,16 @@ def upload(stream,length,name):
                 return dict(id=hashlib.sha256(str(dest).encode()).hexdigest()[:20])
         finally:p.unlink(missing_ok=True)
 
+def preview_header(head):
+    """Add the control to older single-run reports without rewriting files."""
+    if b'id="copy-run-id"' in head:
+        return head
+    match = re.search(rb'<div class="over">[^<]*SINGLE RUN[^<]*/[^<]+(?=</div>)', head)
+    if not match:
+        return head
+    return head[:match.end()] + RUN_ID_BUTTON.encode() + head[match.end():]
+
+
 class Handler(BaseHTTPRequestHandler):
     def send(self,b,kind='application/json; charset=utf-8',status=200):
         if isinstance(b,dict):b=json.dumps(b,ensure_ascii=False).encode()
@@ -270,10 +281,12 @@ class Handler(BaseHTTPRequestHandler):
             with p.open('rb') as f:
                 self.send_response(200)
                 self.send_header('Content-Type','text/html; charset=utf-8')
-                self.send_header('Content-Length',str(os.fstat(f.fileno()).st_size))
+                head = preview_header(f.read(256*1024)) if m[1]=='open' else b''
+                self.send_header('Content-Length',str(os.fstat(f.fileno()).st_size-f.tell()+len(head)))
                 self.send_header('Content-Security-Policy',"sandbox allow-scripts allow-downloads; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; frame-ancestors 'none'")
                 if m[1]=='download':self.send_header('Content-Disposition',"attachment; filename*=UTF-8''"+quote(json.loads(meta)['name']))
                 self.end_headers()
+                self.wfile.write(head)
                 shutil.copyfileobj(f,self.wfile,1024*1024)
             return
         self.send_error(404)

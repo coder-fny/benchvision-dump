@@ -58,6 +58,7 @@ class UnifiedReport(unittest.TestCase):
                 with self.subTest(mode=mode):
                     h = fixture(Path(tmp), mode).read_text()
                     self.assertIn(f'<meta name="benchvision-run-id" content="{mode}">', h)
+                    self.assertEqual(h.count('id="copy-run-id"'), 1)
                     for value in ["<h1>"+title, "<b>-</b>", "不限速 (inf)", "DP 负载均衡分析",
                                   "逐请求明细", "450.00", "请求与吞吐趋势", "复现配置"]:
                         self.assertIn(value,h)

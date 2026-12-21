@@ -19,6 +19,13 @@ class HubCatalog(unittest.TestCase):
         server.initialize(None, 8719)
         self.addCleanup(lambda: server.db.close())
 
+    def test_preview_run_id(self):
+        head = b'<div class="over">2026.01.01 / SINGLE RUN / PD-abcdef123456</div><h1>PD</h1>'
+        preview = server.preview_header(head)
+        self.assertIn(b'PD-abcdef123456<button', preview)
+        self.assertEqual(server.preview_header(preview), preview)
+        self.assertEqual(server.preview_header(b'<h1>Other</h1>'), b'<h1>Other</h1>')
+
     def test_empty_import_and_reopen(self):
         server.scan()
         self.assertEqual(server.listing()['rows'], [])

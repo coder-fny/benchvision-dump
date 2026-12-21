@@ -12,6 +12,7 @@ import zipfile
 from html import escape
 from pathlib import Path
 
+from .run_id_button import BUTTON as RUN_ID_BUTTON
 from . import kv_reads, kv_wait, raw_metrics, report_storage, ep_report, itl_report
 
 
@@ -766,7 +767,7 @@ def render(args):
     host = "历史 HTML 恢复" if data.get("recovered") else "本机模拟" if sim else "Benchmark"
     run_meta = f'<meta name="benchvision-run-id" content="{escape(data["run_id"])}">'
     h = STYLE.replace('<title>', run_meta+'<title>', 1)+f'<header><div class="top"><div class="logo"><i></i>BenchVision　<small>Benchmark Report</small></div><span class="tag">{topology}　/　{host}</span></div></header><main>'
-    h += f'<div class="row hero"><div><div class="over">{escape(date)}　 /　 SINGLE RUN　 /　 {escape(data["run_id"].upper())}</div><h1>{title} · {escape(Path(str(opt.get("model") or "模型未采集")).name)} <span class="label">{topology}</span></h1></div>'
+    h += f'<div class="row hero"><div><div class="over">{escape(date)}　 /　 SINGLE RUN　 /　 {escape(data["run_id"])}{RUN_ID_BUTTON}</div><h1>{title} · {escape(Path(str(opt.get("model") or "模型未采集")).name)} <span class="label">{topology}</span></h1></div>'
     if records:
         h += f'<button id="csv" class="outline">↓　导出 {len(records):,} 条请求</button>'
     h += '</div>'
