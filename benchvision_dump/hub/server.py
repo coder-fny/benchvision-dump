@@ -1,4 +1,6 @@
 """Local, single-user BenchVision HTML catalog. Python 3.9+."""
+import errno
+from http.client import HTTPConnection, HTTPException
 import csv, hashlib, html, json, os, re, secrets, shutil, sqlite3, tempfile, threading
 from pathlib import Path
 from .prefix_cache import counters
@@ -321,10 +323,42 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError,TypeError,ValueError,KeyError,subprocess.TimeoutExpired) as e:self.send(dict(error=str(e)),status=400)
 
 
+def _hub_running(port):
+    """Check only the static homepage, without redirects, proxies or an API scan."""
+    conn = HTTPConnection('127.0.0.1', port, timeout=1)
+    try:
+        conn.request('GET', '/')
+        with conn.getresponse() as response:
+            if response.status != 200 or response.headers.get_content_type() != 'text/html':
+                return False
+            # Recognize existing v0.6.13 servers as well as newer versions.
+            body = response.read(16384)
+            return ('<title>BenchVision · 报告库</title>'.encode() in body
+                    and b'<script src="/app.js">' in body)
+    except (OSError, HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
 def serve(port=8719, data_dir=None):
     if not 0 <= port <= 65535:
         raise ValueError("端口必须在 0 至 65535 之间")
-    with ThreadingHTTPServer(('127.0.0.1',port),Handler) as server:
+    try:
+        server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    except OSError as exc:
+        if exc.errno != errno.EADDRINUSE:
+            raise
+        if _hub_running(port):
+            print('BenchVision Hub 已在运行')
+            print(f'http://127.0.0.1:{port}/')
+            if data_dir is not None:
+                print('沿用运行中的报告库，本次 --data-dir 未生效。')
+            return 0
+        print(f'端口 {port} 已被占用，未能确认是 BenchVision Hub。'
+              '可用 bvd hub --port 0 自动选择空闲端口。', file=sys.stderr)
+        return 1
+    with server:
         initialize(data_dir, server.server_port)
         try:
             scan()

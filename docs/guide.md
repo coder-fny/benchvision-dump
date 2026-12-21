@@ -36,6 +36,8 @@ curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6
 
 安装后执行 `bvd hub`，在浏览器中打开 [本机报告库](http://127.0.0.1:8719/)。仅需管理报告时无需安装 vLLM。详见 [Hub 使用指南](hub.md)。
 
+主分支支持重复执行 `bvd hub` 查看已有服务地址。如果首次启动指定了端口，例如 `bvd hub --port 8720`，再次执行时也要指定同一端口。v0.6.13 发布包遇到端口占用仍会报错，默认端口上的 Hub 可直接通过上面的链接访问。
+
 ## 运行示例
 
 **[打开 1P1D 交互式报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13)**，无需安装。

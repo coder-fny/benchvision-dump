@@ -51,3 +51,49 @@ class HubCatalog(unittest.TestCase):
         server.scan()
         self.assertEqual(server.listing()['rows'], [])
         self.assertTrue(f.is_file())
+
+
+class HubStartup(unittest.TestCase):
+    def test_second_invocation_reuses_hub_without_scanning(self):
+        from threading import Thread
+        from contextlib import redirect_stdout
+        with server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler) as httpd:
+            port = httpd.server_port
+            with patch.object(server, 'HOST', f'127.0.0.1:{port}', create=True), \
+                    patch.object(server, 'initialize') as initialize, \
+                    patch.object(server, 'scan') as scan, redirect_stdout(io.StringIO()) as out:
+                thread = Thread(target=httpd.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    self.assertEqual(server.serve(port), 0)
+                    self.assertIn(f'http://127.0.0.1:{port}/', out.getvalue())
+                    self.assertEqual(server.serve(port, '/unused'), 0)
+                    self.assertIn('--data-dir', out.getvalue())
+                    initialize.assert_not_called()
+                    scan.assert_not_called()
+                finally:
+                    httpd.shutdown()
+                    thread.join()
+
+    def test_other_http_service(self):
+        from threading import Thread
+        from contextlib import redirect_stderr
+
+        class Other(server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/html')
+                self.end_headers()
+                self.wfile.write(b'<title>Another app</title>')
+
+        with server.ThreadingHTTPServer(('127.0.0.1', 0), Other) as httpd:
+            thread = Thread(target=httpd.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with redirect_stderr(io.StringIO()) as err:
+                    self.assertEqual(server.serve(httpd.server_port), 1)
+                self.assertIn('--port 0', err.getvalue())
+                self.assertNotIn('http://', err.getvalue())
+            finally:
+                httpd.shutdown()
+                thread.join()

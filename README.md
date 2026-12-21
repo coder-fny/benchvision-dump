@@ -104,6 +104,8 @@ vllm bench serve --model /path/to/model --base-url http://127.0.0.1:8000 \
 bvd hub
 ```
 
+**主分支预览**　忘了 Hub 的访问地址？再次运行 `bvd hub`，命令会显示已运行的 Hub 地址并退出，原服务和数据目录保持不变。若其他程序占用了端口，可用 `bvd hub --port 0` 自动选择空闲端口。重复启动提示尚未包含在 v0.6.13 发布包中。
+
 Hub 默认读取 `~/.benchmark_vision/reports`，也可在「同步目录」添加其他路径。按运行编码去重，用表头筛选和自定义列找到可比的报告，再勾选 2 至 4 份查看性能和复现配置差异。索引和手动导入的副本保存在本机，默认位于 `~/.benchmark_vision/hub`。
 
 [查看 Hub 界面预览](https://coder-fny.github.io/benchvision-dump/hub.html?v=0.6.13) · [启动、筛选和旧库迁移说明](docs/hub.md)
