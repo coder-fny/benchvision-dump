@@ -1,0 +1,21 @@
+demo-2p2d.html
+  s_99fc3e31c2c2f2::t_06930abf1df683 190-191,318
+demo.html
+  s_99fc3e31c2c2f2::t_7f3984edcb253c 190-191,318
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.1",
+  "base_commit_sha": "de1976a5e8eee7ceeb47d9f89a5a07dc34fba8a3",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}
