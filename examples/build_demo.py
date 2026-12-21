@@ -228,6 +228,15 @@ def sample_side(side, rows, samples):
                           kv_cache_usage_perc=min(.98, .12+running*.046+wait*.015))
             for name, value in gauges.items():
                 raw.append(f"vllm:{name}{label} {value}")
+            if side == "D":
+                # Partition the same queue twice without advancing the workload RNG.
+                slots = ("waiting_to_start", "in_progress", "in_progress", "completed_waiting")
+                queue = Counter(slots[(t - 33 + k + i) % len(slots)] for i in range(wait))
+                for stage in dict.fromkeys(slots):
+                    raw.append(f'vllm:num_requests_kv_fetch_by_stage{{engine="{k}",stage="{stage}"}} {queue[stage]}')
+                capacity = queue["waiting_to_start"]
+                for reason, value in (("capacity", capacity), ("deferred", wait - capacity)):
+                    raw.append(f'vllm:num_requests_waiting_by_reason{{engine="{k}",reason="{reason}"}} {value}')
             for name, key in COUNTERS.items():
                 if key in ("drafts","draft_tokens","accepted_tokens") and side=="P":
                     continue

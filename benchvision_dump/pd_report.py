@@ -12,7 +12,7 @@ import zipfile
 from html import escape
 from pathlib import Path
 
-from . import raw_metrics, report_storage, ep_report, itl_report
+from . import kv_wait, raw_metrics, report_storage, ep_report, itl_report
 
 
 def read_export(filename):
@@ -732,7 +732,7 @@ def render(args):
         h += f'<button id="csv" class="outline">↓　导出 {len(records):,} 条请求</button>'
     h += '</div>'
     h += deployment_panel
-    h += '<div class="jump">'+''.join(f'<a href="#{key}">{label} ↓</a>' for key,label in [('tokens','请求与吞吐趋势'),('lengths','长度分布'),('loads','DP 负载均衡分析'),('ep','EP 负载均衡分析'),('kv','KV 直传'),('npu','NPU 采样'),('requests','逐请求明细'),('allmetrics','全部原始指标'),('replay','复现配置')])+'</div>'
+    h += '<div class="jump">'+''.join(f'<a href="#{key}">{label} ↓</a>' for key,label in [('tokens','请求与吞吐趋势'),('lengths','长度分布'),('loads','DP 负载均衡分析'),('ep','EP 负载均衡分析'),('kv','KV 传输'),('npu','NPU 采样'),('requests','逐请求明细'),('allmetrics','全部原始指标'),('replay','复现配置')])+'</div>'
     kpis=[("吞吐 · QPS",fmt(fields["qps"]),"实测完成请求数 / 秒"),
           ("成功请求",fmt(n),f'总用时 {seconds:.3f} s' if seconds else "时长未采集"),
           ("输入 TPS",fmt(throughput("input",total("prompt"))),fmt(total("prompt"))+" tokens"),
@@ -823,7 +823,7 @@ def render(args):
     ep_html, ep_traces = ep_report.panel(data.get("saved_events") or samples, target_roles, start,
                                           table, distribution, role_heading)
     h += ep_html
-    h += '<section id="kv"><h2>KV 传输观测</h2>'
+    h += '<section id="kv"><h2>KV 传输观测</h2>' + kv_wait.PANEL
     counters = [(k,v["delta"]) for k,v in info.get("summary",{}).items() if v.get("delta",{}).get("transfer_bytes")]
     if counters:
         h += table(["节点","传输次数","传输 GiB","失败次数"],[
@@ -1148,7 +1148,7 @@ function addGuide(id,groups,x,y,width,labels,lo,hi){
   }
   mark('line',{x1:x(anchor[0]),x2:x(anchor[0]),y1:16,y2:192,stroke:'#597983','stroke-dasharray':'4 3'})
   const name=k=>$(k).selectedOptions[0]?.textContent||''
-  const title=id==='epPlot'?name('epMetric'):id==='chart'?name('series').split(' ·')[0]:id==='hwplot'?name('card')+' · '+name('hw'):$('rawTitle').textContent+' · '+$('rawInfo').textContent
+  const title=id==='waitPlot'?name('waitRank')+' · '+name('waitMode'):id==='epPlot'?name('epMetric'):id==='chart'?name('series').split(' ·')[0]:id==='hwplot'?name('card')+' · '+name('hw'):$('rawTitle').textContent+' · '+$('rawInfo').textContent
   mark('rect',{x:x(time)-39,y:193,width:78,height:19,rx:4,fill:'#103d42'})
   mark('text',{x:x(time),y:207,'text-anchor':'middle',style:'fill:white;font-size:11px'}).textContent=time.toFixed(3)+' s'
   const lines=[title+' · 横轴 '+time.toFixed(3)+' s']
@@ -1176,7 +1176,7 @@ function plot(id,groups,labels,colors=['#008a73','#617698'],compare=false){
  const flat=groups.flat().filter(p=>p[0]>=lo&&p[0]<=hi&&Number.isFinite(p[1]))
  if(!flat.length&&!timeRange){$(id).textContent='暂无有效采样';return}
  registerTime(id,()=>plot(id,groups,labels,colors,compare))
- const width=id==="chart"||id==="epPlot"||id==="rawplot"?Math.max(300,$(id).clientWidth):1030
+ const width=id==="chart"||id==="epPlot"||id==="rawplot"||id==="waitPlot"?Math.max(300,$(id).clientWidth):1030
  const min=id==='rawplot'?flat.reduce((m,p)=>Math.min(m,p[1]),0):0
  let max=id==='epPlot'&&$('epMetric').value==='1'?100:id==='chart'&&$('series').value.endsWith('_ratio')?100:flat.reduce((m,p)=>Math.max(m,p[1]),0)
  if(max===min)max++
@@ -1225,7 +1225,8 @@ function hidePanel(id,hide){
 }
 hidePanel('tokens',!available.length&&!ctx.timed)
 hidePanel('npu',!hwdata.length)
-hidePanel('kv',!ctx.transfers)
+""" + kv_wait.JS + r"""
+hidePanel('kv',!initWait()&&!ctx.transfers)
 hidePanel('stages-panel',!ctx.stages)
 hidePanel('allmetrics',!roles.some(r=>Object.keys(raw[r]).length))
 hidePanel('loads',!roles.some(r=>Object.keys(balance[r]).length))
