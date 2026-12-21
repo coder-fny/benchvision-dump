@@ -1,0 +1,31 @@
+benchvision_dump/compact.py
+  s_99fc3e31c2c2f2::t_2138f16e212de7 1-131
+benchvision_dump/hub/itl.py
+  s_99fc3e31c2c2f2::t_45868a2ad3ec50 30-33
+benchvision_dump/kv_wait.py
+  s_99fc3e31c2c2f2::t_e361871efaba18 130
+benchvision_dump/legacy_report.py
+  s_99fc3e31c2c2f2::t_6e5de28fefcab3 19-23,28-29
+benchvision_dump/raw_metrics.py
+  s_99fc3e31c2c2f2::t_0a23ee17b76f32 149
+benchvision_dump/report_storage.py
+  s_99fc3e31c2c2f2::t_59a2ccbbe25745 6,10-18,37-38,49-87,94,97-104
+tests/test_report_storage.py
+  s_99fc3e31c2c2f2::t_a8bd5192092324 29-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "e4bb0e7f84e8d34aa8aa56c66ea11c61610343b7",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}

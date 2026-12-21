@@ -1,0 +1,43 @@
+benchvision_dump/capture/external.py
+  s_7af69bfdc939bf::t_5c84650947d967 7,20-23,42-46
+benchvision_dump/capture/external_nodes.py
+  s_7af69bfdc939bf::t_65caaff86c3efe 1-189
+benchvision_dump/hub/replay_diff.py
+  s_99fc3e31c2c2f2::t_1b404b5a0d18d0 86
+benchvision_dump/legacy_report.py
+  s_99fc3e31c2c2f2::t_cea0ed292dc546 50-51
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_92875f387ec2fe 486,489,501-506,553,578-581,584
+benchvision_dump/perfmeta.py
+  s_7af69bfdc939bf::t_6c917bf419413d 261
+benchvision_dump/report_data.py
+  s_99fc3e31c2c2f2::t_c2e3e2d46b0d46 104-105
+tests/test_external_nodes.py
+  s_99fc3e31c2c2f2::t_b910e094174ad0 1-144
+tests/test_report_storage.py
+  s_99fc3e31c2c2f2::t_66d355c52b65f3 59-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "e3df6e4393d168b7213396cce039ab9407d57f1a",
+  "prompts": {},
+  "sessions": {
+    "s_7af69bfdc939bf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2975b-2a61-7fd1-a1a2-f00b10fcc43b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    },
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}
