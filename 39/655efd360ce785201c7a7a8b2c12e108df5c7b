@@ -1,0 +1,33 @@
+README.md
+  s_99fc3e31c2c2f2::t_83522ee6d3fa16 7,11,19,23,25,27,31,33,35,39,50,53,91,96,102,104
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_953dae8451306b 39,66-95,697-700,873,1025-1117,1123,1127,1129,1135,1140-1142,1158,1163-1166,1171,1174,1177,1179,1183-1187,1193,1195,1200,1260,1267-1273,1280,1282,1292-1338,1342,1360,1377-1380,1425,1540-1545,1549,1551,1554
+docs/guide.md
+  s_99fc3e31c2c2f2::t_27e6ef3e138e14 3,9,23,26,36,41,55-59,64-72,81,155,194,371
+docs/releases/0.6.11.md
+  s_99fc3e31c2c2f2::t_bb0d4f10ed29bd 1-13
+examples/build_demo.py
+  s_99fc3e31c2c2f2::t_aadfda0e89c648 24,278
+install.sh
+  s_99fc3e31c2c2f2::t_b64d346430b615 8,10,13
+setup.cfg
+  s_99fc3e31c2c2f2::t_b0253ef40a5ed8 3
+tests/test_telemetry.py
+  s_99fc3e31c2c2f2::t_32bf8d559e18e2 246-281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "39655efd360ce785201c7a7a8b2c12e108df5c7b",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}
