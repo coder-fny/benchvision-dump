@@ -1,0 +1,43 @@
+README.md
+  s_99fc3e31c2c2f2::t_51bcda5af2d549 11,19,23,25,29,31,33,35,39,41,47,49,53,66,113-116,123,127,138,140
+benchvision_dump/hub/app.js
+  s_99fc3e31c2c2f2::t_a381963d95bc3c 106-107,161-248,261,268,272,530,537,546,555,569,615,674,726
+benchvision_dump/hub/index.html
+  s_99fc3e31c2c2f2::t_40f476dd0b8865 11-18
+benchvision_dump/hub/server.py
+  s_99fc3e31c2c2f2::t_3b23d14b9e5b43 13,246-255,284-285,289
+benchvision_dump/hub/style.css
+  s_99fc3e31c2c2f2::t_40f9e78f37de22 1,132-158
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_65f888c551275a 15,770
+benchvision_dump/run_id_button.py
+  s_99fc3e31c2c2f2::t_1254fc19220bdc 1-45
+docs/guide.md
+  s_99fc3e31c2c2f2::t_2d8674c76f9cfc 10,24,37-40,47,68,74,82,87-95,104,196
+docs/hub.md
+  s_99fc3e31c2c2f2::t_cb274164a94db6 9,12,64-70,86
+docs/releases/0.6.13.md
+  s_99fc3e31c2c2f2::t_b04e8f01be1b67 5-8,10-14,20,29
+install.sh
+  s_99fc3e31c2c2f2::t_3701c6e76b2993 10,13
+tests/test_hub_server.py
+  s_99fc3e31c2c2f2::t_52467692e05f80 22-28
+tests/test_unified_report.py
+  s_99fc3e31c2c2f2::t_476e32f4439e7e 61
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "2f7784fb9617466df86ea8192d98c443b44ae3b2",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}

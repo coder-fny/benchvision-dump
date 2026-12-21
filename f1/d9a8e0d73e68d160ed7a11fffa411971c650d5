@@ -1,0 +1,27 @@
+README.md
+  s_99fc3e31c2c2f2::t_e631d44c88adbf 11,19,23,25,27-31,35,41,43,47,113,124,126
+benchvision_dump/kv_wait.py
+  s_99fc3e31c2c2f2::t_ef68df87d8dab8 1-150
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_b5f6d6ce2f7115 15,735,826,1151,1179,1228-1229
+examples/build_demo.py
+  s_99fc3e31c2c2f2::t_1b3c667719f961 231-239
+tests/test_kv_wait.py
+  s_99fc3e31c2c2f2::t_fd471fa4162e2e 1-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "f1d9a8e0d73e68d160ed7a11fffa411971c650d5",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}

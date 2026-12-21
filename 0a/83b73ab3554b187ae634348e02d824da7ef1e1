@@ -1,0 +1,14 @@
+demo.html
+  h_dbaa366bbd7422 1,316-321,329,352,376,400,428,443-444,471,503,533,563,9639
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "0a83b73ab3554b187ae634348e02d824da7ef1e1",
+  "prompts": {},
+  "humans": {
+    "h_dbaa366bbd7422": {
+      "author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}
