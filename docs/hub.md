@@ -9,7 +9,7 @@ Hub 在本机浏览器中管理 BenchVision HTML。可以按运行编码去重�
 Hub 随 BenchVision v0.6.13 的 WHL 安装。需要 Python 3.9 及以上版本，无需安装 vLLM。[查看合成数据界面预览](https://coder-fny.github.io/benchvision-dump/hub.html?v=0.6.13)。
 
 ```bash
-curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.13/install.sh?rev=5' | bash
+curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.13/install.sh?rev=6' | bash
 bvd hub
 ```
 
@@ -98,3 +98,7 @@ bvd hub --data-dir "$HOME/benchvision-hub/data"
 - **列表为空**　检查同步目录路径、启用状态和子目录选项，清空筛选并查看「已归档」。管理端和压测端在不同机器时，先将需要的 HTML 放到管理端可读取的位置。
 - **部分指标为空**　确认原始报告包含对应统计量或请求时间。超大历史报告的客户端 JSON 超过 192 MiB 时，Hub 跳过 ITL 原始数据展开。可用保留的单轮导出包重新生成带摘要的 HTML。
 - **报告内复制或下载受限**　Hub 以受限页面打开报告。可从报告详情下载可信 HTML 后在本机单独打开。
+
+### 多实例复现对比
+
+Hub 可同时索引旧报告和无损压缩的单文件报告。多 P 多 D 报告按 P0、P1、D0、D1 等实例编号比较启动参数和环境差异。请先核对两轮的节点顺序与地址，避免把顺序变化当成配置变化。

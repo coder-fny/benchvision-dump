@@ -7,7 +7,7 @@
 | 我现在要做什么 | 从哪里开始 | 得到什么 |
 | --- | --- | --- |
 | 集中管理本机 HTML | [Hub 使用指南](hub.md) | 去重、筛选、分类和复现配置对比 |
-| 没有模型，先看看报告 | [在线预览](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4) · [本地生成](#运行示例) | 1P1D 交互式 HTML |
+| 没有模型，先看看报告 | [在线预览](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6) · [本地生成](#运行示例) | 1P1D 交互式 HTML |
 | 用 vLLM 压普通服务、单 P 或单 D | [自动采集](#自动采集) | 压测结束后自动生成报告 |
 | 通过代理压测 PD 分离服务 | [接入 PD 分离](#接入-pd-分离) | 同一份报告中对照 P、D 和各 DP |
 | 用自己的脚本压测一对 P、D | [自定义压测脚本](#自定义压测脚本) | 命令快照、服务时序和可读的客户端结果 |
@@ -21,7 +21,7 @@
 需要 Python 3.9 或更高版本。BenchVision 运行时只使用 Python 标准库。升级已有安装也可使用下面的命令。
 
 ```bash
-curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.13/install.sh?rev=5' | bash
+curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.13/install.sh?rev=6' | bash
 ```
 
 在 vLLM 所用的 Python 环境中执行。脚本默认使用 `python3`，下载并校验 WHL，再调用 `bvd status` 初始化环境基线。首次安装请在设置服务专用变量前执行，重新安装会保留已有基线。之后照常执行 `bash serve.sh`。离线安装可将两个附件下载到本地后执行 `bash install.sh ./benchvision_dump-0.6.13-py3-none-any.whl`。
@@ -40,7 +40,7 @@ curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6
 
 ## 运行示例
 
-**[打开 1P1D 交互式报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4)**，无需安装。
+**[打开 1P1D 交互式报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6)**，无需安装。
 
 要在本地生成同一份报告，请先安装 BenchVision，再在空目录执行以下命令。无需模型、加速卡或在线服务。
 
@@ -61,13 +61,13 @@ bvd pd-report demo-1p1d.zip -o demo.html
 
 首页「Prefix Cache · 投机解码」显示整轮加权结果。PD 分离时，本地、外部命中率分别用 P 端各节点的命中总量除以对应查询总量，不能相加。D 端平均接收长度为 1 加上接收草稿 token 总数除以草稿轮数。单端部署使用本端计数。悬停查看分子与分母，计数缺失或分母为零时显示 `-`。
 
-[查看累计 QPS](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#tokens)。在「请求与吞吐趋势」中切换「完成 QPS」和「累计 QPS」，分别查看短期波动与整轮平均速率的变化。
+[查看累计 QPS](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#tokens)。在「请求与吞吐趋势」中切换「完成 QPS」和「累计 QPS」，分别查看短期波动与整轮平均速率的变化。
 
 - 客户端按累计成功请求数除以从压测开始经过的秒数计算。展示窗口只改变取点间隔，末点使用实际总时长。
 - 服务端各节点和 DP 共用压测起点。优先使用归档的首请求时间和客户端时长。旧报告在完成总数一致且时间与服务活动吻合时，以末次完成采样减去压测时长估算起点，否则使用首次活动前的采样并标明估算。灰色准备和收尾区间不计入分母，压测中途的空闲仍计时。跨边界的增量按整个采样区间计入，可能有采样误差。P 和 D 分别计数，不能相加。计数器重置或增量不可核实时停止累计。
 - 悬停可查看累计完成数和耗时。缩放只改变显示范围，保留原累计起点。
 
-[查看 ITL 流式输出间隔](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#itl)。ITL 衡量客户端连续收到两次流式输出之间的时间。一次输出可能包含多个 token，因此 ITL 和 TPOT 可以相差很大。示例模拟了输出合并与间隔波动。
+[查看 ITL 流式输出间隔](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#itl)。ITL 衡量客户端连续收到两次流式输出之间的时间。一次输出可能包含多个 token，因此 ITL 和 TPOT 可以相差很大。示例模拟了输出合并与间隔波动。
 
 报告以毫秒显示 ITL。每个统计值优先采用客户端发布的结果。缺少的分位数由全部有效 `itls` 样本合并后线性插值计算，原始间隔单位为秒。直方图末柱包含所有超过或等于末档起点的样本。只有汇总结果时显示可用统计值，缺少间隔时不使用 TPOT 推算。
 
@@ -75,20 +75,20 @@ bvd pd-report demo-1p1d.zip -o demo.html
 
 在时序图或按完成时间绘制的请求散点图上横向拖选，其他时间图同步放大。悬停时横轴显示指针时间，折线读数另列采样时间。可再次拖选、回退或双击恢复全程。各图按相对秒数对齐，客户端与服务端的零点可能不同。缩放只改变视图，整轮汇总与长度分布不变。
 
-**高并发时，D 端有没有漏采？** 打开[采集覆盖与开销](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#coverage)，对照 P、D 的采集方式、快照数和最长采样间隔。合成示例中两端各有 64 帧。再看 [KV 传输](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#kv)，按 DP 比较 Mooncake READ 次数、传输量和耗时。真实服务需保留可读的 D 端 INFO 文件日志。
+**高并发时，D 端有没有漏采？** 打开[采集覆盖与开销](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#coverage)，对照 P、D 的采集方式、快照数和最长采样间隔。合成示例中两端各有 64 帧。再看 [KV 传输](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#kv)，按 DP 比较 Mooncake READ 次数、传输量和耗时。真实服务需保留可读的 D 端 INFO 文件日志。
 
 
 | 入口 | 可以试什么 |
 | --- | --- |
-| [请求与吞吐趋势](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#tokens) | 切换客户端、P、D、双端对比。查看未命中 TPS、前缀缓存命中率、KV 传输和 D 端投机接收率、接收长度 |
-| [DP 负载均衡分析](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#loads) | 切换请求数、输入量和 KV 占用峰值，比较各 DP 的负载 |
-| [EP 负载均衡分析](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#ep) | 切换 P、D 和双端对比，悬停查看第 33 秒 P 端的 58% 均衡度，核对第 40 秒的热点对比 |
-| [KV 传输观测](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#kv) | 查看所有 DP 汇总或单个 DP 的等待队列，切换 KV 阶段和调度原因，拖选时段核对均值及传输计数与 READ 事件 |
-| [服务端各阶段平均耗时](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#stages) | 对比 P、D 两端的 Render 预处理、排队、预填充和解码耗时 |
-| [原始服务指标](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#allmetrics) | 搜索中文别名或指标名，按节点、引擎及其他标签筛选。可对比 P、D 共 8 条曲线，点击图例移除曲线。计数器可按实际采样间隔计算每秒速率，跳过回退和重复时间点 |
-| [逐请求明细](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#requests) | 点击散点定位请求，切换延迟与长度，使用页首的导出按钮下载 CSV |
-| [环境变量基线与差异](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#env-diff) | 两端共用同一份安装基线，逐行对比新增、修改、已移除和未变化的变量。脚本行号仅供定位声明。 |
-| [复现配置](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4#replay) | 展开「启动与压测命令及环境变量」复制命令。展开「查看脚本快照」阅读脚本，或下载完整 ZIP |
+| [请求与吞吐趋势](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#tokens) | 切换客户端、P、D、双端对比。查看未命中 TPS、前缀缓存命中率、KV 传输和 D 端投机接收率、接收长度 |
+| [DP 负载均衡分析](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#loads) | 切换请求数、输入量和 KV 占用峰值，比较各 DP 的负载 |
+| [EP 负载均衡分析](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#ep) | 切换 P、D 和双端对比，悬停查看第 33 秒 P 端的 58% 均衡度，核对第 40 秒的热点对比 |
+| [KV 传输观测](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#kv) | 查看所有 DP 汇总或单个 DP 的等待队列，切换 KV 阶段和调度原因，拖选时段核对均值及传输计数与 READ 事件 |
+| [服务端各阶段平均耗时](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#stages) | 对比 P、D 两端的 Render 预处理、排队、预填充和解码耗时 |
+| [原始服务指标](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#allmetrics) | 搜索中文别名或指标名，按节点、引擎及其他标签筛选。可对比 P、D 共 8 条曲线，点击图例移除曲线。计数器可按实际采样间隔计算每秒速率，跳过回退和重复时间点 |
+| [逐请求明细](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#requests) | 点击散点定位请求，切换延迟与长度，使用页首的导出按钮下载 CSV |
+| [环境变量基线与差异](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#env-diff) | 两端共用同一份安装基线，逐行对比新增、修改、已移除和未变化的变量。脚本行号仅供定位声明。 |
+| [复现配置](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6#replay) | 展开「启动与压测命令及环境变量」复制命令。展开「查看脚本快照」阅读脚本，或下载完整 ZIP |
 
 脚本包包含 `prefill.sh`、`decode.sh`、`benchmark.sh`、`capture.sh` 和 `README.md`。这些是同机 4+4 卡的命令模板。使用前请替换模型路径，核对设备、地址、端口和连接器兼容性。`capture.sh` 会调用 `benchmark.sh`，两者不需要重复执行。
 
@@ -97,7 +97,7 @@ bvd pd-report demo-1p1d.zip -o demo.html
 <details>
 <summary>查看示例报告截图</summary>
 
-[![1P1D 示例报告，双端等待请求趋势与悬停读数](assets/overview.png)](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-4)
+[![1P1D 示例报告，双端等待请求趋势与悬停读数](assets/overview.png)](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.13-6)
 
 </details>
 
@@ -107,7 +107,9 @@ TPOT 优先使用客户端提供的各项统计值，缺失的分位数从逐请
 
 ## 单文件报告
 
-自动报告和 `bvd pd-report` 默认将图表、逐请求明细、原始指标和报告已有的原始结果保存在同一个 HTML 中。无需外置 JSON 或网络连接。大块 JSON 以 gzip 内嵌，展开「原始记录 → 客户端原始结果」即可下载并解压。大规模指标按名称分组，查看时才解压，需使用支持 `DecompressionStream` 的浏览器。
+自动报告和 `bvd pd-report` 默认将图表、逐请求明细、原始指标和报告已有的原始结果保存在同一个 HTML 中。无需外置 JSON 或网络连接。压缩在压测计时结束后进行，会占用报告生成时间。大批量逐请求 ITL 使用双精度分块存储，完整保留请求顺序、空行和数值。大规模指标按名称分组，相同时间轴和读数序列只存一份，查看时才解压。Hub 支持新旧报告。
+
+展开「原始记录 → 客户端原始结果」下载完整 JSON.gz。大批量 ITL 在浏览器中按块还原，JSON 排版和键顺序可能变化。请使用支持 `CompressionStream` 和 `DecompressionStream` 的现代浏览器。
 
 HTML 保留报告使用的数据。采集阶段已丢弃的字段无法恢复，需要重新生成报告时请保留原始 ZIP。分享前请检查命令和环境变量中是否有敏感信息。
 
@@ -171,7 +173,7 @@ export VLLM_PERF_PD_ENDPOINTS="http://prefill.example.org:8000,http://decode.exa
 
 ## 自定义压测脚本
 
-`bvd capture` 在外部启动压测命令并等待它退出。**v0.6.13 必须同时提供 `--p` 和 `--d`**，适用于一对 P、D。单端 vLLM 压测用[自动采集](#自动采集)，只读指标用[独立采样](#服务端采样)。
+`bvd capture` 在外部启动压测命令并等待它退出。支持一对或多对 P、D，P 和 D 的数量可以不同。单端 vLLM 压测用[自动采集](#自动采集)，只读指标用[独立采样](#服务端采样)。
 
 假设已有的 `benchmark.sh` 会在当前目录写出 `result.json`，并在压测结束后退出。请替换示例地址，确保运行前结果文件尚不存在。
 
@@ -184,6 +186,27 @@ bvd capture \
 ```
 
 `--` 之后是原命令。脚本自行决定请求入口。若脚本把压测放到后台后立即退出，采集也会提前结束。
+
+### 多 P 多 D 与启动命令
+
+[查看 2P2D 合成示例](https://coder-fny.github.io/benchvision-dump/demo-2p2d.html?v=0.6.13-6#replay)。复现配置按节点显示地址、启动命令及可用的环境基线差异。下载「原始记录 → 客户端原始结果」可还原所有 ITL 样本。
+
+保留原来的服务脚本和压测脚本。下例用三个 Prefill 和两个 Decode 实例采集一轮，脚本负责产生新的 `result.json`。
+
+```bash
+bvd capture \
+  --p http://p0:29416 --p http://p1:29416 --p http://p2:29416 \
+  --d http://d0:39216 --d http://d1:39216 \
+  --result result.json -- bash run.sh group
+```
+
+- 同一角色也可用逗号分隔地址。报告按同角色的地址顺序编号，单个实例沿用 P 或 D。跨轮对比建议维持顺序。日志路径和本机 PID 如需指定，按该角色的顺序逐个提供。服务、日志和 NPU 采集目标合计最多 32 个。
+- 支持节点列表的路由可用 `--router http://proxy:8000` 代替全部 `--p`、`--d`。只提供聚合指标的 Conductor 无法返回实例清单，请显式提供地址。
+- 没有指定地址或路由时，自动读取 `VLLM_PERF_PD_ENDPOINTS`，根据各节点元数据识别角色。无法判断角色或角色冲突时会在压测开始前提示，避免按顺序猜测。
+
+压测客户端启动前，采集器并发读取各节点的 `/_perf_meta`，最多同时请求 8 个节点。服务进程需已加载 BenchVision 插件，配置了鉴权时使用匹配的 `VLLM_PERF_TOKEN`。从服务端快照获取启动参数、并行策略和已脱敏的环境变量。服务提供有效环境基线时，报告会列出每个实例的新增、修改和移除项。已知角色的某个服务无法返回元数据时，继续采集其指标，并提示缺失项。可读取的本机 PID 可补充命令。远端脚本正文不会随元数据自动下载。
+
+新增的元数据读取只发生在准备阶段。计时期间沿用独立采样进程，结果归档和 HTML 生成在压测命令退出后进行。
 
 | 可选参数 | 何时使用 |
 | --- | --- |
