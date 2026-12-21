@@ -16,3 +16,14 @@ benchvision_dump/settings.json
 *.key
 *.whl
 .benchmark_vision/
+
+# Local Hub state, including imported reports and database sidecars
+/hub-data/
+/benchvision_dump/hub/data/
+/benchvision_dump/hub/imports/
+/benchvision_dump/hub/reports/
+/benchvision_dump/hub/*.html
+!/benchvision_dump/hub/index.html
+hub.sqlite*
+
+/demo-1p1d.html

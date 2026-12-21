@@ -8,7 +8,7 @@
 ![Python](https://img.shields.io/badge/Python-3.9%2B-42658A)
 ![Dependencies](https://img.shields.io/badge/runtime_dependencies-0-374B58)
 
-**[在线体验交互报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.12-qps)** · [启动脚本示例](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.12-qps#replay) · [快速开始](#快速开始) · [本地生成](#试用示例) · [使用指南](docs/guide.md) · [更新说明](docs/releases/0.6.12.md)
+**[在线体验交互报告](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.12-qps)** · [启动脚本示例](https://coder-fny.github.io/benchvision-dump/demo.html?v=0.6.12-qps#replay) · [快速开始](#快速开始) · [本地生成](#试用示例) · [使用指南](docs/guide.md) · [Hub 报告库](docs/hub.md) · [更新说明](docs/releases/0.6.12.md)
 
 </div>
 
@@ -89,6 +89,16 @@ vllm bench serve --model /path/to/model --base-url http://127.0.0.1:8000 \
 | 怎么复现上次的结果？ | 在「复现配置」复制已采集的启动命令、环境变量和压测命令。开启脚本快照后还可下载脚本 ZIP。 |
 
 报告按实际采集内容展示。没有请求完成时间时，散点图按请求序号排列。每条请求只输出一个 token 时，TPOT 显示 `-`。
+
+## Hub 本地报告库
+
+在仓库根目录运行以下命令，打开 [本机报告库](http://127.0.0.1:8719/)。已有 HTML 可直接导入，也可添加自动同步目录。支持按运行编码去重、自定义指标列、归档分类和多份报告的复现配置差异对比。
+
+```bash
+python3 -m benchvision_dump.cli hub
+```
+
+Hub 随当前仓库源码提供。已发布的 v0.6.12 安装包尚未包含该命令。[查看启动、筛选和旧库迁移说明](docs/hub.md)。
 
 ## 试用示例
 

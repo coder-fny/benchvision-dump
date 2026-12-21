@@ -229,11 +229,21 @@ def cmd_reconcile(args) -> int:
 
 # ------------------------------------------------------------------- parser
 
+def cmd_hub(args) -> int:
+    from .hub.server import serve
+    return serve(args.port, args.data_dir)
+
+
 def build_parser():
     import os
     p = argparse.ArgumentParser(prog="bvd", description="benchvision-dump: 离线压测采集与本地归档")
     p.add_argument("--version", action="version", version=f"bvd {__version__}")
     sub = p.add_subparsers(dest="command")
+
+    sp = sub.add_parser("hub", help="启动本机 HTML 报告库")
+    sp.add_argument("--port", type=int, default=8719, help="本机端口，默认 8719")
+    sp.add_argument("--data-dir", help="索引及导入目录，默认使用 BenchVision 数据根目录下的 hub")
+    sp.set_defaults(func=cmd_hub)
 
     sp = sub.add_parser("status", help="本地采集状态")
     sp.set_defaults(func=cmd_status)

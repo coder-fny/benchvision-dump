@@ -1,0 +1,18 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BenchVision · 报告库</title>
+<link rel="stylesheet" href="/style.css">
+<body><aside><div class="logo"><svg viewBox="0 0 34 34" width="32" fill="none"><rect width="34" height="34" rx="9" fill="#4bdfb7"/><path d="M8 24V14M14 24V8M20 24V17M26 24V12" stroke="#0e3638" stroke-width="3.5" stroke-linecap="round"/></svg>BenchVision</div>
+<div class="local"><i></i>本地工作区</div>
+<nav id="nav"></nav><div id="foot"><div id="usage"></div><button onclick="folders()"><b data-icon="FolderOpen"></b>同步目录</button></div></aside>
+<main><header><button class="mobile" onclick="document.body.classList.toggle('open')"><b data-icon="Menu"></b></button><b data-icon="Library"></b> 报告管理 <span>/</span> <strong id="crumb"></strong><div class="grow"></div><select id="zone" aria-label="采集端时区" title="采集端时区，时间统一显示为本机时间"><option value="auto">时区 · 自动</option><option value="utc">采集端 UTC</option><option value="local">采集端本地时间</option></select><button onclick="refresh(true)" title="重新扫描报告"><b data-icon="RefreshCw"></b><span id="sync">扫描中</span></button><button onclick="help()" title="查看使用说明"><b data-icon="CircleHelp"></b></button></header>
+<div class="wrap">
+<div class="row title"><h1 id="title"></h1><span id="count"></span><div class="grow"></div><button class="btn" onclick="exportRows()"><b data-icon="ArrowDownToLine"></b>导出清单</button><button class="btn green" onclick="by('files').click()"><b data-icon="Plus"></b>导入报告</button><input hidden id="files" type="file" accept=".html" multiple></div>
+<div id="focusBar" class="row"></div><div id="overview"></div>
+<div class="paper"><div class="row tools"><label class="search"><b data-icon="Search"></b><input type="search" id="q" placeholder="搜索报告名称、模型、标签或报告编码"><kbd>/</kbd></label>
+<select id="mode" aria-label="去重模式" onchange="changeMode()"><option value="unique">按编码去重</option><option value="all">全部文件</option></select><select hidden id="model" aria-label="模型"></select><button class="btn" id="filter" onclick="filters()"><b data-icon="SlidersHorizontal"></b>更多筛选</button><button class="btn" id="columns" onclick="configureColumns()">显示列</button>
+<div class="grow"></div><button class="btn" id="compare" onclick="compare()"></button></div>
+<div id="chips"></div>
+<div class="scroll"><table><thead id="head"></thead><tbody id="list"></tbody></table></div>
+<div class="row pages"><span id="range"></span><div class="grow"></div><select id="size" aria-label="每页条数"><option value="15">15 条 / 页</option><option value="30">30 条 / 页</option><option value="60">60 条 / 页</option></select><div id="pager" class="row"></div></div></div>
+</div></main>
+<dialog id="modal"></dialog><div id="toast" role="status"></div>
+<script src="/icons.js"></script><script src="/app.js"></script></body></html>
