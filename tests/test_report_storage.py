@@ -26,3 +26,33 @@ class StorageTest(unittest.TestCase):
         values = json.loads(gzip.decompress(base64.b64decode(block)))
         for key, ref in index.items():
             self.assertEqual(values[ref["pos"]], raw["P"][key])
+
+    def test_client_roundtrip(self):
+        import struct
+        import tempfile
+        from pathlib import Path
+        from benchvision_dump.hub.itl import client_record, read_itl, stats
+        from benchvision_dump.legacy_report import read_summary
+        obj = {"uid": 2**62+1, "itls": [[], [-0.0, 5e-324, 0.00001234567890123456]] * 4200}
+        h = report_storage.record("客户端原始结果", obj)
+        self.assertGreater(h.count('class="itl-part"'), 1)
+        restored = client_record(h.encode())
+        self.assertEqual(restored, obj)
+        self.assertEqual(struct.pack("d", restored["itls"][1][0]), struct.pack("d", -0.0))
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "test.html"
+            p.write_text('<div class="logo">BenchVision</div>abc</div>' + h +
+                         report_storage.record("采集覆盖与开销", {"targets":[]}), encoding="utf-8")
+            self.assertEqual(read_itl(p), stats(obj))
+            self.assertEqual(read_summary(p)[0]["metrics"], obj)
+            p.write_text(h[:-15])
+            self.assertEqual(read_itl(p), {})
+
+    def test_series_preserve_values(self):
+        from benchvision_dump.compact import series_block
+        lines = [[[0, -0.0], [1, None]], [[0, 0.0], [1, None]], [[0, -0.0], [1, None]]]
+        data = json.loads(gzip.decompress(base64.b64decode(series_block(lines))))
+        self.assertEqual(len(data['axes']), 1)
+        self.assertEqual(len(data['values']), 2)
+        expanded = [list(zip(data['axes'][t], data['values'][v])) for t,v in data['refs']]
+        self.assertEqual(json.dumps(expanded), json.dumps(lines))

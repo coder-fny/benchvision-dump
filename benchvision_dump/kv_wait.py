@@ -127,7 +127,7 @@ function initWait(){
     const {block,pos}=e.ref
     if(!blocks.has(block)){
      const stream=binaryBlock($('series-'+block)).stream().pipeThrough(new DecompressionStream('gzip'))
-     blocks.set(block,await new Response(stream).json())
+     blocks.set(block,expandSeries(await new Response(stream).json()))
     }
     e.values=blocks.get(block)[pos]
    }

@@ -27,6 +27,10 @@ def client_record(buf):
         if end<0:return {}
         data=html.unescape(buf[start+5:end].decode())
     else:
+        from ..compact import BASE, read_client
+        compact = buf.find(BASE.encode(), start, start+1024)
+        if compact >= 0:
+            return read_client(buf, compact, LIMIT)
         marker=b'<script type="application/octet-stream">'
         start=buf.find(marker,start,start+1024)
         if start<0:return {}

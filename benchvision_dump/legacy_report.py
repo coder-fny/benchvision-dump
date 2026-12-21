@@ -16,10 +16,17 @@ def read_summary(filename):
             r'<summary>(采集覆盖与开销|运行参数|客户端原始结果|采样异常与事件)</summary><p>[^<]*</p>'
             r'<button class="download-json">[^<]*</button><script type="application/octet-stream">([A-Za-z0-9+/=]+)</script>',source):
         blocks[name] = json.loads(gzip.decompress(base64.b64decode(body)))
+    from .compact import BASE, read_client
+    if BASE in source:
+        import mmap
+        with Path(filename).open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as buf:
+            blocks["客户端原始结果"] = read_client(buf, buf.find(BASE.encode()), 1024**3)
     if "客户端原始结果" not in blocks or "采集覆盖与开销" not in blocks:
         raise ValueError("仅支持含客户端原始结果与采集覆盖信息的旧版 BenchVision 汇总 HTML")
     info = blocks["采集覆盖与开销"]
     rid = re.search(r'<div class="logo">BenchVision</div>([\w.-]+)</div>', source)
+    if not rid:
+        rid = re.search(r'<meta name="benchvision-run-id" content="([\w.-]+)">', source)
     if not rid:
         raise ValueError("无法识别旧版报告的运行 ID")
     data = dict(run_id=rid[1], recovered=True, config=blocks.get("运行参数",{}),

@@ -146,7 +146,7 @@ const exploreRaw=(()=>{
   if(!cache.has(id)){
    if(cache.size>=4)cache.delete(cache.keys().next().value)
    const input=binaryBlock($('series-'+id)).stream().pipeThrough(new DecompressionStream('gzip'))
-   cache.set(id,new Response(input).json())
+   cache.set(id,new Response(input).json().then(expandSeries))
   }
   return cache.get(id)
  }
