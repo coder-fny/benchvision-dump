@@ -6,10 +6,10 @@ Hub 在本机浏览器中管理 BenchVision HTML。可以按运行编码去重�
 
 ## 1. 启动
 
-Hub 随 BenchVision v0.6.13 的 WHL 安装。需要 Python 3.9 及以上版本，无需安装 vLLM。[查看合成数据界面预览](https://coder-fny.github.io/benchvision-dump/hub.html?v=0.6.13-7)。
+Hub 随 BenchVision v0.6.13 的 WHL 安装。需要 Python 3.9 及以上版本，无需安装 vLLM。[查看合成数据界面预览](https://coder-fny.github.io/benchvision-dump/hub.html?v=0.6.13-8)。
 
 ```bash
-curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.13/install.sh?rev=7' | bash
+curl -fsSL 'https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.13/install.sh?rev=8' | bash
 bvd hub
 ```
 

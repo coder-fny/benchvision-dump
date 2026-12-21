@@ -86,8 +86,5 @@ def panel(stats, bins, step):
 
 
 CSS = """
-@media(min-width:1100px){.latency-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
-.latency-cards article{padding:16px}.latency-cards b{font-size:clamp(15px,1.35vw,19px)}
-.latency-cards article>div>div+div{padding-left:9px}}
 #itl .sub{flex-wrap:wrap;gap:12px}#itl rect:hover{opacity:.72}
 """

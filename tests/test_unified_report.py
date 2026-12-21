@@ -59,6 +59,9 @@ class UnifiedReport(unittest.TestCase):
                     h = fixture(Path(tmp), mode).read_text()
                     self.assertIn(f'<meta name="benchvision-run-id" content="{mode}">', h)
                     self.assertEqual(h.count('id="copy-run-id"'), 1)
+                    head = h.split("<header>", 1)[0]
+                    self.assertEqual(head.rsplit("</style>", 1)[-1].strip(), "")
+                    self.assertRegex(head, r"<style>[^<]*#itl rect:hover[^<]*</style>")
                     for value in ["<h1>"+title, "<b>-</b>", "不限速 (inf)", "DP 负载均衡分析",
                                   "逐请求明细", "450.00", "请求与吞吐趋势", "复现配置"]:
                         self.assertIn(value,h)

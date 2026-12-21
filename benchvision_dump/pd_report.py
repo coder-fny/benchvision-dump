@@ -1050,8 +1050,8 @@ STYLE += """<style>
 .deployment div+div{border:none;padding:0}.deployment div{justify-content:space-between}
 .latency-cards article{padding:14px}.latency-cards article>div>div+div{padding-left:7px}
 .latency-cards b{font-size:clamp(13px,3.7vw,20px)}}
-</style>"""
-STYLE += raw_metrics.CSS + itl_report.CSS
+""" + itl_report.CSS + "</style>"
+STYLE += raw_metrics.CSS
 JS = r"""
 const [all,points,duration,raw,hwdata,ctx]=payload,rows=all.filter(r=>!r.error),$=id=>document.getElementById(id)
 """
