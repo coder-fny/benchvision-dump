@@ -12,7 +12,7 @@ import zipfile
 from html import escape
 from pathlib import Path
 
-from . import raw_metrics, report_storage, ep_report
+from . import raw_metrics, report_storage, ep_report, itl_report
 
 
 def read_export(filename):
@@ -302,14 +302,18 @@ def latency_stats(rows, metrics, token):
     return stats
 
 
-def latency_cards(rows, metrics=None):
+def latency_cards(rows, metrics=None, itl=None):
+    if itl is None:
+        itl = itl_report.summarize(metrics or {})[0]
     panels = []
-    for label, token in (("TTFT · 首 Token 延迟", "ttft"), ("TPOT · 每输出 Token 耗时", "tpot")):
-        stats = latency_stats(rows, metrics or {}, token)
+    for label, token in (("TTFT · 首 Token 延迟", "ttft"), ("TPOT · 每输出 Token 耗时", "tpot"), ("ITL · 流式输出间隔", "itl")):
+        stats = itl if token == "itl" else latency_stats(rows, metrics or {}, token)
         cells = []
         for name, idx in (("平均", 0), ("P50", 2), ("P90", 3)):
             value = stats[idx]
             text = "-" if value == "-" else "—" if value is None else (f"{value:.6f}" if 0<value<0.01 else f"{value:,.2f}")
+            if token == "itl" and value is not None:
+                text = f"{value:,.3f}"
             cells.append(f'<div><small>{name}</small><b>{text}</b></div>')
         panels.append(f'<article><strong>{label}</strong><small>ms</small><div>{"".join(cells)}</div></article>')
     return '<div class="latency-cards">'+''.join(panels)+'</div>'
@@ -732,7 +736,11 @@ def render(args):
           ("输入 TPS",fmt(throughput("input",total("prompt"))),fmt(total("prompt"))+" tokens"),
           ("输出 TPS",fmt(throughput("output",total("output"))),fmt(total("output"))+" tokens")]
     h += '<div class="grid">'+''.join(f'<article class="kpi">{label}<b>{v}</b><small>{sub}</small></article>' for label,v,sub in kpis)+'</div>'
-    h += latency_cards(rows,metrics)
+    itl, bins, step = itl_report.summarize(metrics)
+    h = h.replace('<title>',itl_report.metadata(itl)+'<title>',1)
+    if any(x is not None for x in itl):
+        h = h.replace('<a href="#lengths">','<a href="#itl">ITL 分布 ↓</a><a href="#lengths">',1)
+    h += latency_cards(rows,metrics,itl)
     h += '''<section class="card" id="tokens">
     <div class="row"><h2>请求与吞吐趋势</h2><div class="switch" id="source">
     <button data-side="client">客户端</button><button data-side="P">P · Prefill</button><button data-side="D">D · Decode</button><button data-side="both">双端对比</button></div></div>
@@ -746,6 +754,7 @@ def render(args):
     if values("e2e_s"):
         latency=distribution(values("e2e_s"))
         h += f'<section class="card"><h2>端到端延迟分布</h2><small>横轴为请求耗时（秒）</small><div id="histogram"></div><div class="row sub"><small>P50　{latency[2]:.3f} s</small><strong class="em">P95　{latency[4]:.3f} s</strong><small>P99　{latency[5]:.3f} s</small></div></section>'
+    h += itl_report.panel(itl,bins,step)
     peak_active = metrics.get("max_concurrent_requests")
     peak_label = "请求峰值并发"
     if timed and all(number(r.get("start")) for r in records) and all(number(r.get("end")) for r in records):
@@ -788,7 +797,8 @@ def render(args):
     tpot_stats = latency_stats(rows, metrics, "tpot")
     h += table(["指标","均值","最小","P50","P90","P95","P99","最大"],
                [[label] + (tpot_stats if k == "tpot_ms" else distribution(v))
-                for k,label,v in stats if v or (k == "tpot_ms" and any(x is not None for x in tpot_stats))])
+                for k,label,v in stats if v or (k == "tpot_ms" and any(x is not None for x in tpot_stats))]
+               + ([["ITL ms"] + itl] if any(x is not None for x in itl) else []))
     if values("tpot_ms"):
         h += "<p>TPOT 优先采用客户端原始统计。缺少逐请求 TPOT 时，按（端到端耗时 − TTFT）÷（输出 Token 数 − 1）计算，排除单 Token 请求。</p>"
     h += '<div class="pair"><div id="input"></div><div id="output"></div></div></section>'
@@ -981,7 +991,7 @@ STYLE += """<style>
 .latency-cards article{padding:14px}.latency-cards article>div>div+div{padding-left:7px}
 .latency-cards b{font-size:clamp(13px,3.7vw,20px)}}
 </style>"""
-STYLE += raw_metrics.CSS
+STYLE += raw_metrics.CSS + itl_report.CSS
 JS = r"""
 const [all,points,duration,raw,hwdata,ctx]=payload,rows=all.filter(r=>!r.error),$=id=>document.getElementById(id)
 """

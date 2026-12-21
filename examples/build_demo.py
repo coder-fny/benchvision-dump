@@ -21,7 +21,7 @@ URL = {side: f"http://127.0.0.1:{port}" for side, port in PORTS.items()}
 MODEL = "demo-model"
 SALT = "demo-round-01"
 SPEC = {"method": "ngram", "num_speculative_tokens": 3, "prompt_lookup_max": 5}
-WARNING = "BenchVision v0.6.11 · 合成示例 · bvd capture 默认每秒采样一次 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。"
+WARNING = "BenchVision v0.6.12 · 合成示例 · bvd capture 默认每秒采样一次 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。"
 
 
 def script(name, text):
@@ -143,6 +143,19 @@ def requests():
     for row, timing in zip(rows, client_rows(dict(metrics=metrics))):
         row.update(timing)
     return rows
+
+
+def stream_intervals(row):
+    """Synthetic chunk coalescing and jitter, preserving each request's duration."""
+    rng = random.Random(12000 + row["index"])
+    remaining = row["output"] - 1
+    weights = []
+    while remaining:
+        chunk = min(remaining, rng.choice((1, 1, 1, 2, 2, 3, 5)))
+        weights.append(chunk * rng.uniform(.6, 1.4))
+        remaining -= chunk
+    scale = (row["e2e_s"] - row["ttft_s"]) / sum(weights)
+    return [weight * scale for weight in weights]
 
 
 def expert_events(side, t):
@@ -275,10 +288,10 @@ def main():
                   requests=[{k: v for k, v in row.items() if k != "tpot_ms"} for row in rows],
                   metrics_timeseries=info, reproduction=entry, process_observation=observation,
                   model_config=dict(architectures=["MixtralForCausalLM"]), runtime=WARNING,
-                  image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.11",
+                  image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.12",
                   environments=[dict(example=True,python="3.11",accelerators="8 × NPU",speculative_config=SPEC)],
                   metrics=dict(completed=len(rows),failed=0,duration=seconds,request_throughput=len(rows)/seconds,
-                               itls=[[r["tpot_ms"]/1000] * (r["output"]-1) for r in rows],
+                               itls=[stream_intervals(r) for r in rows],
                                total_input_tokens=sum(r["prompt"] for r in rows),total_output_tokens=sum(r["output"] for r in rows)))
     with zipfile.ZipFile(Path(__file__).with_name("demo-1p1d.zip"),"w") as z:
         def add(name,content):
