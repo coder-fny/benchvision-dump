@@ -21,7 +21,7 @@ URL = {side: f"http://127.0.0.1:{port}" for side, port in PORTS.items()}
 MODEL = "demo-model"
 SALT = "demo-round-01"
 SPEC = {"method": "ngram", "num_speculative_tokens": 3, "prompt_lookup_max": 5}
-WARNING = "BenchVision v0.6.12 · 合成示例 · bvd capture 默认每秒采样一次 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。"
+WARNING = "BenchVision v0.6.13 · 合成示例 · bvd capture 默认每秒采样一次 · 仅供参考，需适配本地模型、NPU、vLLM Ascend 和 Mooncake 版本。"
 
 
 def script(name, text):
@@ -288,7 +288,7 @@ def main():
                   requests=[{k: v for k, v in row.items() if k != "tpot_ms"} for row in rows],
                   metrics_timeseries=info, reproduction=entry, process_observation=observation,
                   model_config=dict(architectures=["MixtralForCausalLM"]), runtime=WARNING,
-                  image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.12",
+                  image="示例镜像 · demo/vllm-ascend:local", pins="BenchVision 0.6.13",
                   environments=[dict(example=True,python="3.11",accelerators="8 × NPU",speculative_config=SPEC)],
                   metrics=dict(completed=len(rows),failed=0,duration=seconds,request_throughput=len(rows)/seconds,
                                itls=[stream_intervals(r) for r in rows],

@@ -6,12 +6,11 @@ Hub 在本机浏览器中管理 BenchVision HTML。可以按运行编码去重�
 
 ## 1. 启动
 
-需要 Python 3.9 及以上版本。当前 GitHub Release v0.6.12 早于 Hub 合入，使用包含 Hub 的仓库源码即可启动。无需安装 vLLM。
+Hub 随 BenchVision v0.6.13 的 WHL 安装。需要 Python 3.9 及以上版本，无需安装 vLLM。[查看合成数据界面预览](https://coder-fny.github.io/benchvision-dump/hub.html?v=0.6.13)。
 
 ```bash
-git clone https://github.com/coder-fny/benchvision-dump.git
-cd benchvision-dump
-python3 -m benchvision_dump.cli hub
+curl -fsSL https://github.com/coder-fny/benchvision-dump/releases/download/v0.6.13/install.sh | bash
+bvd hub
 ```
 
 在浏览器打开 [本机报告库](http://127.0.0.1:8719/)。保持终端运行，按 Ctrl+C 停止。若端口被占用，在命令末尾加 `--port 8720`，按终端打印的地址访问。服务只监听本机回环地址。
@@ -27,10 +26,11 @@ bvd hub
 
 ## 2. 先试一份示例
 
-在仓库根目录另开终端，用内置合成数据生成 HTML。
+在另一个终端下载公开的合成示例并生成 HTML。
 
 ```bash
-python3 -m benchvision_dump.cli pd-report examples/demo-1p1d.zip -o demo-1p1d.html
+curl -fsSL https://raw.githubusercontent.com/coder-fny/benchvision-dump/v0.6.13/examples/demo-1p1d.zip -o demo-1p1d.zip
+bvd pd-report demo-1p1d.zip -o demo-1p1d.html
 ```
 
 点击右上角「导入报告」选择生成的文件。点击报告行右侧的箭头打开完整报告。也可以直接添加已有报告目录。
@@ -71,7 +71,7 @@ bvd hub --data-dir "$HOME/benchvision-hub/data"
 
 ## 常见问题
 
-- **提示没有 hub 子命令**　确认当前目录包含 `benchvision_dump/hub`，并按第 1 节从源码运行或安装。
+- **提示没有 hub 子命令**　执行 `bvd --version` 确认当前 Python 环境安装了 v0.6.13 或更高版本。
 - **列表为空**　检查同步目录路径、启用状态和子目录选项，清空筛选并查看「已归档」。管理端和压测端在不同机器时，先将需要的 HTML 放到管理端可读取的位置。
 - **部分指标为空**　确认原始报告包含对应统计量或请求时间。超大历史报告的客户端 JSON 超过 192 MiB 时，Hub 跳过 ITL 原始数据展开。可用保留的单轮导出包重新生成带摘要的 HTML。
 - **报告内复制或下载受限**　Hub 以受限页面打开报告。可从报告详情下载可信 HTML 后在本机单独打开。
