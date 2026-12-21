@@ -1,0 +1,35 @@
+README.md
+  s_99fc3e31c2c2f2::t_5b2c3d81400f1a 7,11,19,23,25,27-29,33,35,37,41,52,55,93,98,104,106
+benchvision_dump/itl_report.py
+  s_99fc3e31c2c2f2::t_540257c677e02c 1-93
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_9ed68df270df2b 15,305-307,309-310,315-316,739-743,757,800-801,994
+docs/guide.md
+  s_99fc3e31c2c2f2::t_599ea996f5dad0 3,9,23,26,36,41,55-58,63,68-76,85,159,375
+docs/releases/0.6.12.md
+  s_99fc3e31c2c2f2::t_b5ea78c2df953f 1-12
+examples/build_demo.py
+  s_99fc3e31c2c2f2::t_9020017645b73f 24,148-160,291,294
+install.sh
+  s_99fc3e31c2c2f2::t_080f3dd1c6353d 8,10,13
+setup.cfg
+  s_99fc3e31c2c2f2::t_57065d580c6990 3
+tests/test_itl_report.py
+  s_99fc3e31c2c2f2::t_0ece034a7579bc 1-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "9d7b4ebfc635906592bdb89fbdd38345c475dba4",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}

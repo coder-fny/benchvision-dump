@@ -1,0 +1,35 @@
+README.md
+  s_1c1806c07872d7::t_23c5a7aca8d626 11,19,23,25-27,31,37,39,43,95,106,108
+benchvision_dump/pd_report.py
+  s_1c1806c07872d7::t_cd03346fa96e79 701-702,963,1212,1215,1220,1351-1379,1383,1387,1389,1402-1407,1416,1422,1425,1432-1435,1472-1473,1481
+docs/guide.md
+  s_1c1806c07872d7::t_dd3821d586d945 9,36,55-61,69,74-82,91
+docs/releases/0.6.12.md
+  s_1c1806c07872d7::t_e9d30fef65354a 3,5-6
+install.sh
+  s_99fc3e31c2c2f2::t_30fd93ea68491d 10,13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "9f0217b5b5f3fb59674a49da157ecb3bd92ca513",
+  "prompts": {},
+  "sessions": {
+    "s_1c1806c07872d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2897a-29c9-7b41-81e9-dc938fc42335",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    },
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}

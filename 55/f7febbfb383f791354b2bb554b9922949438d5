@@ -1,0 +1,57 @@
+README.md
+  s_99fc3e31c2c2f2::t_c19129eaec495a 7,11,19,23,25,27,29,31-35,46,49,79,87,92,98,100
+benchvision_dump/auto_report.py
+  s_99fc3e31c2c2f2::t_9ecdf8aee44059 83-89
+benchvision_dump/capture/external.py
+  s_99fc3e31c2c2f2::t_e8f88cf294f4d7 40
+benchvision_dump/capture/recorder.py
+  s_99fc3e31c2c2f2::t_c3f54b4551ea5a 156
+benchvision_dump/cli.py
+  s_99fc3e31c2c2f2::t_413cf8cc077542 192
+benchvision_dump/legacy_report.py
+  s_99fc3e31c2c2f2::t_e48ab374f4ef6d 48-49
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_caefa2d30604aa 71,685-686,730-742,1048,1153
+benchvision_dump/perfmeta.py
+  s_99fc3e31c2c2f2::t_66dc4bd59afd29 90
+docs/guide.md
+  s_99fc3e31c2c2f2::t_b470e27f0c0085 3,9,23,26,36,41,47-52,57-65,74,148,241,360
+docs/releases/0.6.9.md
+  s_99fc3e31c2c2f2::t_f79dbbe536a327 1-11
+examples/build_demo.py
+  s_99fc3e31c2c2f2::t_aecbd49c4b5fb3 24,190,194-195,242-245,262,265,270,280
+install.sh
+  s_1c1806c07872d7::t_943a52775caaf6 8,10,13
+setup.cfg
+  s_99fc3e31c2c2f2::t_606dd018de30fa 3
+tests/test_auto_report.py
+  s_99fc3e31c2c2f2::t_2f2d99ad890b3f 31-41
+tests/test_perfmeta.py
+  s_99fc3e31c2c2f2::t_5774f937adb64e 26,143-150
+tests/test_unified_report.py
+  s_99fc3e31c2c2f2::t_f8d3270bcb7fc5 44-53,60,140,146-148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "55f7febbfb383f791354b2bb554b9922949438d5",
+  "prompts": {},
+  "sessions": {
+    "s_1c1806c07872d7": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2897a-29c9-7b41-81e9-dc938fc42335",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    },
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}

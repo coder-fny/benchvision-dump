@@ -1,0 +1,57 @@
+README.md
+  s_99fc3e31c2c2f2::t_13c0f12f382ebe 11,19,23,27,29,31,33,35-37,43,45,49,62,117,128,130,152
+benchvision_dump/capture/eplb.py
+  s_99fc3e31c2c2f2::t_d3235988753366 34-35,151-152,160-172,177,183-185,195-199,205-206,213-219,237-248
+benchvision_dump/capture/kvlog.py
+  s_99fc3e31c2c2f2::t_12b7e2e800c166 1-154
+benchvision_dump/capture/metrics_process.py
+  s_99fc3e31c2c2f2::t_a061fd131629e9 57
+benchvision_dump/capture/metrics_sampler.py
+  s_99fc3e31c2c2f2::t_c5fb5f184067d3 142-145,150,155-159,187,204-212,223-233,236-243,261-334,336-338,341,344,350-351,356-357,360-364,367-368,382-383,393-394,411,446-448
+benchvision_dump/capture/snapshots.py
+  s_99fc3e31c2c2f2::t_dae80ae5b7707c 1-371
+benchvision_dump/endpoint_plugin.py
+  s_99fc3e31c2c2f2::t_fc7873aae1d5eb 34,63-78
+benchvision_dump/kv_reads.py
+  s_99fc3e31c2c2f2::t_2b5c71518e2c3c 1-47
+benchvision_dump/pd_report.py
+  s_99fc3e31c2c2f2::t_b00663c9423260 15,711-713,833-834,861,863-864,868-880,892-894,897-899,920,978
+docs/guide.md
+  s_99fc3e31c2c2f2::t_5faab23f9cd307 10,24,43,62,68,76,81-89,98,213-232
+docs/hub.md
+  s_99fc3e31c2c2f2::t_4b6be0a8f29360 12
+docs/releases/0.6.13.md
+  s_99fc3e31c2c2f2::t_93a4f51e301cf1 5-7,13,22
+examples/build_demo.py
+  s_99fc3e31c2c2f2::t_fbcb0f4a275281 214,252-258,290-291
+install.sh
+  s_99fc3e31c2c2f2::t_0adff08de757e9 10,13
+tests/test_kvlog.py
+  s_99fc3e31c2c2f2::t_b999e481d3c2de 1-97
+tests/test_snapshots.py
+  s_7af69bfdc939bf::t_15e01db7d97589 1-131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.0",
+  "base_commit_sha": "4f239f6d8096ccf396bf255241a683c84533249b",
+  "prompts": {},
+  "sessions": {
+    "s_7af69bfdc939bf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2975b-2a61-7fd1-a1a2-f00b10fcc43b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    },
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  }
+}
