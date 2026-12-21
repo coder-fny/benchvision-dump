@@ -1,0 +1,30 @@
+docs/releases/0.6.6.md
+  s_99fc3e31c2c2f2::t_32d4c040fdde84 1-13
+README.md
+  s_99fc3e31c2c2f2::t_32d4c040fdde84 7,11,30,33
+setup.cfg
+  s_99fc3e31c2c2f2::t_32d4c040fdde84 3
+install.sh
+  s_99fc3e31c2c2f2::t_32d4c040fdde84 8,10,13
+docs/guide.md
+  s_99fc3e31c2c2f2::t_32d4c040fdde84 3,20,23,26,127,329
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.9",
+  "base_commit_sha": "b78150dfc3297e7518ba75c2ae40f58d2a58dd76",
+  "prompts": {},
+  "sessions": {
+    "s_99fc3e31c2c2f2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27919-b290-7b22-b971-89321ee16c00",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "coder-fny <985619145@qq.com>"
+    }
+  },
+  "trace_turns": {
+    "t_32d4c040fdde84": 233
+  }
+}
